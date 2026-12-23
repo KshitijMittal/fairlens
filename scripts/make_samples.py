@@ -15,6 +15,8 @@ import numpy as np
 import pandas as pd
 
 SEED = 20261101
+# Fixed row order keeps the content-hash fold seed and documented verdicts stable.
+ROW_ORDER_SEED = 11
 GERMAN_URL = "https://archive.ics.uci.edu/ml/machine-learning-databases/statlog/german/german.data"
 
 GERMAN_COLS = [
@@ -41,7 +43,7 @@ def write_with_header(path: str, header_lines: list[str], frame: pd.DataFrame) -
     with open(path, "w", encoding="utf-8", newline="") as f:
         for line in header_lines:
             f.write(f"# {line}\n")
-        frame.to_csv(f, index=False)
+        frame.to_csv(f, index=False, lineterminator="\n")
 
 
 def make_loan_approvals() -> tuple[pd.DataFrame, float]:
@@ -138,6 +140,14 @@ def main() -> None:
     loans, loans_ratio = make_loan_approvals()
     hiring, hiring_ratio = make_hiring_shortlist()
     scholarship, scholarship_ratio = make_scholarship()
+    for name in ("loans", "scholarship"):
+        frame = loans if name == "loans" else scholarship
+        order = np.random.default_rng(ROW_ORDER_SEED).permutation(len(frame))
+        frame = frame.iloc[order].reset_index(drop=True)
+        if name == "loans":
+            loans = frame
+        else:
+            scholarship = frame
 
     write_with_header(
         "samples/loan_approvals.csv",

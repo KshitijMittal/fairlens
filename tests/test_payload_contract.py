@@ -14,6 +14,18 @@ def test_sha256_is_the_hash_of_the_uploaded_bytes():
     assert result["dataset"]["sha256"] == hashlib.sha256(raw).hexdigest()
 
 
+def test_line_endings_do_not_change_the_seed_or_result():
+    raw = b"group,amount,label\n" + b"".join(
+        f"{'a' if i % 3 else 'b'},{10 + i},{'yes' if i % 2 else 'no'}\n".encode()
+        for i in range(30)
+    )
+    lf = engine.run(raw, "tiny.csv")
+    crlf = engine.run(raw.replace(b"\n", b"\r\n"), "tiny.csv")
+    assert lf["seed"] == crlf["seed"]
+    assert lf["verdict"] == crlf["verdict"]
+    assert [c["value"] for c in lf["checks"]] == [c["value"] for c in crlf["checks"]]
+
+
 def test_precision_and_recall_are_different_metrics(loans_result):
     card = loans_result["model_card"]
     assert 0 < card["oof_precision"] <= 1

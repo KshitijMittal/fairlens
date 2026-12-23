@@ -28,5 +28,7 @@ def derive_seed(file_bytes: bytes, confirmations: dict) -> int:
     import json
 
     canonical = json.dumps(confirmations, sort_keys=True, separators=(",", ":"))
-    digest = hashlib.sha256(file_bytes + canonical.encode()).digest()
+    # Line endings are transport, not data: CRLF and LF checkouts must hash alike.
+    normalised = file_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    digest = hashlib.sha256(normalised + canonical.encode()).digest()
     return int.from_bytes(digest[:4], "big")

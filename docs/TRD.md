@@ -225,10 +225,10 @@ Deficiencies are non-fatal by design: a slow SHAP run marks the technical view's
 Same file plus same confirmations must produce byte-identical numbers (F3-AC1). The mechanism:
 
 ```
-seed = int.from_bytes(sha256(file_bytes + canonical_json(confirmations)).digest()[:4], "big")
+seed = int.from_bytes(sha256(normalise_lf(file_bytes) + canonical_json(confirmations)).digest()[:4], "big")
 ```
 
-That seed drives the fold splitter, the bootstrap resampler and the SHAP row sample. No `random`, no clock, no environment-dependent ordering — group labels are sorted, the fold splitter is given a fixed seed, and the bootstrap uses a `numpy.random.Generator(PCG64(seed))`.
+Line endings are normalised to LF first so the same CSV hashes the same on every OS. That seed drives the fold splitter, the bootstrap resampler and the SHAP row sample. No `random`, no clock, no environment-dependent ordering — group labels are sorted, the fold splitter is given a fixed seed, and the bootstrap uses a `numpy.random.Generator(PCG64(seed))`.
 
 The model card stores `engine_version` (a constant bumped whenever the maths changes), so a golden test failure can distinguish "we broke the maths" from "we intentionally changed it".
 
