@@ -60,11 +60,12 @@ jobs:
       - name: Image migrates and analyses a sample
         run: |
           for i in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:7860/v1/health | grep -q '"database":true' && break
+            curl -fsS http://127.0.0.1:7860/v1/health -o health.json && grep -q '"database":true' health.json && break
             sleep 2
           done
-          curl -fsS http://127.0.0.1:7860/v1/health | grep -q '"database":true'
-          curl -fsS -X POST http://127.0.0.1:7860/v1/dev/sample/scholarship | grep -q '"verdict":"pass"'
+          grep -q '"database":true' health.json
+          curl -fsS -X POST http://127.0.0.1:7860/v1/dev/sample/scholarship -o sample.json
+          grep -q '"verdict":"pass"' sample.json
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
