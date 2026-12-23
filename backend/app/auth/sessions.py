@@ -73,11 +73,3 @@ def require_user(request: Request, token: str | None = Cookie(
 def optional_user(request: Request, token: str | None = Cookie(
         default=None, alias=SESSION_COOKIE_NAME)) -> uuid.UUID | None:
     return get_session_user_id(request, token)
-
-
-def sweep_expired() -> None:
-    """Delete expired sessions and stale rate-limit windows."""
-    from app.db import get_pool
-    with get_pool().connection() as conn:
-        conn.execute("DELETE FROM sessions WHERE expires_at < now()")
-        conn.execute("DELETE FROM rate_limits WHERE window_start < date_trunc('hour', now())")

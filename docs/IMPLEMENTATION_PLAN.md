@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Version** | 2.1 (23 Dec: M5 report, share, history and account implemented locally) |
-| **Status** | M1 and M2 complete and deployed; M3, M4, M5, M6, M7 and the shell conversion complete locally; M8 pending. `UI_UX.md` v3.4 is built (23 Dec 2026); §6.16 documents the repairs component and its Fail/Warn-only gating. M5 adds print, share links, history and account management; its unit, integration and Playwright specs pass locally. Not yet deployed |
+| **Status** | M1 and M2 complete and deployed; M3, M4, M5, M6, M7, M8 and the shell conversion complete locally. Not yet deployed. `UI_UX.md` v3.4 is built (23 Dec 2026); §6.16 documents the repairs component and its Fail/Warn-only gating. M5 adds print, share links, history and account management; its unit, integration and Playwright specs pass locally. Not yet deployed |
 | **Date** | 23 December 2026 |
 | **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.4, `docs/BACKEND_SCHEMA.md` v2.2 |
 | **Relationship to the TRD** | TRD §13.2 names the milestones. This document makes each one executable: files, commands, tests, and what to drop |
@@ -426,7 +426,7 @@ pytest -q && npm --prefix web run test:e2e && git diff --exit-code -- openapi.js
 **Exit check**
 
 ```
-for i in $(seq 1 7); do curl.exe -s -o NUL -w "%{http_code} " -F "file=@samples/loans.csv" https://<app>/v1/analyses; done
+for i in $(seq 1 7); do curl.exe -s -o NUL -w "%{http_code} " -F "file=@samples/scholarship.csv" -F 'confirmations={"outcome":"awarded","positive":"yes","group":"region"}' https://<app>/v1/analyses; done
 # 401 401 401 401 401 429 429
 
 curl.exe -s https://<app>/v1/health
@@ -439,6 +439,8 @@ curl.exe -s https://<app>/v1/health
 - `tests/test_startup.py` — production boot without a sender or pepper fails loudly (F8-AC6).
 
 **If it runs long:** the sweeps. They cost storage, not correctness, and the counters expire on their own.
+
+**Status: COMPLETE locally, not yet run on GitHub or deployed.** `backend/app/services/rate_limit.py` uses the atomic `rate_limit_hit.sql` UPSERT, stores only peppered hashes for anonymous IPs and combined IP+email login keys, applies `anon_analysis` 5/hour to anonymous sample runs and direct `/v1/analyses` attempts, `user_analysis` 20/hour plus the exhausted-IP rule to signed-in analyses, a separate `ai_call` 60/hour bucket to chat, `reset_email` 3/hour and `login_fail` 10/hour to auth; 429 responses carry a window-end `Retry-After`. Startup and login sweeps now delete expired sessions, stale or used reset tokens and old rate-limit windows through named SQL; production startup refuses to boot without `BREVO_SENDER`/`BREVO_API_KEY` or `RATE_LIMIT_PEPPER`. `/privacy` states the PRD 10 lifecycle and is linked from the landing footer; `.github/workflows/keep-alive.yml` pings `/v1/health` every 14 minutes. `tests/integration/test_rate_limit.py` and the extended `tests/test_startup.py` pass locally alongside the full backend and Playwright suites.
 
 ---
 

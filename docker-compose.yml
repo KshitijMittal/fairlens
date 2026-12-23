@@ -33,6 +33,7 @@ services:
       - GEMINI_API_KEY=${GEMINI_API_KEY}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
       - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      - RATE_LIMIT_PEPPER=${RATE_LIMIT_PEPPER}
       - APP_ORIGIN=${APP_ORIGIN:-http://localhost:3000}
     ports:
       - "7860:7860"

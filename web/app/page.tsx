@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 import ConfirmationCard from "@/components/ConfirmationCard";
 import Dropzone from "@/components/Dropzone";
@@ -246,6 +247,8 @@ export default function Home() {
             report — and deleting your account removes them.
           </p>
           <p>
+            <Link href="/privacy">Privacy</Link>
+            {" \u00b7 "}
             <a href="https://github.com/KshitijMittal/fairlens">GitHub</a>
           </p>
         </div>

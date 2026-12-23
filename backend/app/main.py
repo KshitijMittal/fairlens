@@ -10,12 +10,12 @@ from fastapi.responses import JSONResponse
 
 from app.api import account, analyses, auth, chat, shares
 from app.api.auth import GOOGLE_SCOPES, SENSITIVE_GOOGLE_SCOPES
-from app.auth.sessions import optional_user, sweep_expired
+from app.auth.sessions import optional_user
 from app.core import result_cache
 from app.core.config import settings
 from app.core.settings import ENGINE_VERSION
 from app.db import Repository, close_pool, get_pool, init_db
-from app.services import engine, llm
+from app.services import engine, llm, rate_limit
 from app.services.samples import SAMPLE_FILES, SAMPLES_DIR
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,8 @@ def _startup_guards() -> None:
         sys.exit("Startup failed: Google sign-in requests a sensitive scope (F8-AC1)")
     if not settings.BREVO_API_KEY or not settings.BREVO_SENDER:
         sys.exit("Startup failed: BREVO_API_KEY and BREVO_SENDER are required in production (F8-AC6)")
+    if not settings.RATE_LIMIT_PEPPER:
+        sys.exit("Startup failed: RATE_LIMIT_PEPPER is required in production (F8-AC6)")
     logger.info("Production startup guards passed")
 
 
@@ -37,7 +39,7 @@ async def lifespan(app: FastAPI):
     _startup_guards()
     init_db()
     app.state.repo = Repository(get_pool())
-    sweep_expired()
+    app.state.repo.sweep_expired()
     yield
     close_pool()
 
@@ -94,6 +96,8 @@ async def health() -> dict:
 @app.post("/v1/dev/sample/{slug}")
 async def run_sample(slug: str, request: Request,
                      user_id: uuid.UUID | None = Depends(optional_user)) -> JSONResponse:
+    user_id = rate_limit.check_analysis_limit(
+        request, request.app.state.repo, user_id)
     filename = SAMPLE_FILES.get(slug)
     if filename is None:
         return problem(request, 404, "not_found", "Unknown sample", f"No bundled sample named '{slug}'.")

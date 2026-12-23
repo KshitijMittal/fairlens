@@ -20,7 +20,7 @@ from app.auth.sessions import optional_user
 from app.core import repair_cache, result_cache
 from app.core.settings import SAMPLING_THRESHOLD
 from app.db import Repository
-from app.services import engine, llm, repairs
+from app.services import engine, llm, rate_limit, repairs
 from app.services.parsing import (build_confirmation_card, clean, detect, ParseError,
                                   read_csv)
 from app.services.samples import read_sample
@@ -152,9 +152,12 @@ async def run_analysis(
     request: Request,
     file: UploadFile = File(...),
     confirmations: str = Form(...),
-    user_id: uuid.UUID = Depends(require_user),
+    user_id: uuid.UUID | None = Depends(optional_user),
 ) -> StreamingResponse | JSONResponse:
     """Run a full analysis. Own-file uploads require a session (F8-AC5)."""
+    user_id = rate_limit.check_analysis_limit(
+        request, request.app.state.repo, user_id, require_user=True)
+    assert user_id is not None
     try:
         data = json.loads(confirmations)
         for key in ("outcome", "positive", "group"):

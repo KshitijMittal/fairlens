@@ -453,13 +453,21 @@ class Repository:
 
     # --- Rate Limits ---
 
-    def hit_rate_limit(self, bucket: str, identifier: str) -> int:
+    def hit_rate_limit(self, bucket: str, identifier: str) -> dict:
         with self._pool.connection() as conn:
             cur = conn.execute(
                 q.get_query("rate_limit_hit"),
                 {"bucket": bucket, "identifier": identifier},
             )
-            return cur.fetchone()["count"]
+            return cur.fetchone()
+
+    def get_rate_limit(self, bucket: str, identifier: str) -> dict | None:
+        with self._pool.connection() as conn:
+            cur = conn.execute(
+                q.get_query("rate_limit_get"),
+                {"bucket": bucket, "identifier": identifier},
+            )
+            return cur.fetchone()
 
     def sweep_rate_limits(self) -> None:
         with self._pool.connection() as conn:
@@ -510,4 +518,5 @@ class Repository:
     def sweep_expired(self) -> None:
         with self._pool.connection() as conn:
             conn.execute(q.get_query("sessions_delete_expired"))
+            conn.execute(q.get_query("auth_tokens_delete_stale"))
             conn.execute(q.get_query("rate_limits_sweep"))

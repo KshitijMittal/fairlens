@@ -26,10 +26,10 @@ from app.auth.sessions import (
     create_session,
     require_user,
     set_session_cookie,
-    sweep_expired,
 )
 from app.core.config import settings
 from app.db import Repository
+from app.services import rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +78,8 @@ class ResetConfirmRequest(BaseModel):
 
 def _hit_rate_limit(repo: Repository, bucket: str, identifier: str, limit: int) -> None:
     """Count one attempt; the identifier is hashed so no address is stored."""
-    key = hashlib.sha256(identifier.lower().encode()).hexdigest()
-    if repo.hit_rate_limit(bucket, key) > limit:
-        raise HTTPException(status_code=429, detail="Too many requests. Try again later.",
-                            headers={"Retry-After": "3600"})
+    key = rate_limit.hash_value(identifier.lower())
+    rate_limit.enforce(repo, bucket, key, limit)
 
 
 def _me(user: dict) -> MeResponse:
@@ -90,7 +88,7 @@ def _me(user: dict) -> MeResponse:
 
 
 def _login(request: Request, response: Response, repo: Repository, user: dict) -> MeResponse:
-    sweep_expired()
+    repo.sweep_expired()
     set_session_cookie(response, create_session(repo, user["id"]))
     return _me(user)
 
@@ -118,7 +116,12 @@ def signup(request: Request, response: Response, data: SignupRequest) -> MeRespo
 @router.post("/login")
 def login(request: Request, response: Response, data: LoginRequest) -> MeResponse:
     repo: Repository = request.app.state.repo
-    _hit_rate_limit(repo, "login", data.email, 10)
+    fail_key = rate_limit.login_identifier(request, data.email)
+    rate_limit.ensure_within(repo, "login_fail", fail_key, rate_limit.LOGIN_FAIL_LIMIT)
+
+    def failed(status: int, detail: str) -> HTTPException:
+        rate_limit.enforce(repo, "login_fail", fail_key, rate_limit.LOGIN_FAIL_LIMIT)
+        return HTTPException(status_code=status, detail=detail)
 
     user = repo.get_user_by_email(data.email.lower())
     if user is None:
@@ -126,13 +129,11 @@ def login(request: Request, response: Response, data: LoginRequest) -> MeRespons
         # take the same time. The message names the reason (v3.3): signup already
         # tells a visitor an address is taken, so hiding it here bought nothing.
         verify_password(data.password, dummy_hash())
-        raise HTTPException(status_code=404,
-                            detail="No account uses this email. Create one first.")
+        raise failed(404, "No account uses this email. Create one first.")
     if not user["password_hash"]:
-        raise HTTPException(status_code=409,
-                            detail="This account signs in with Google. Use Continue with Google.")
+        raise failed(409, "This account signs in with Google. Use Continue with Google.")
     if not verify_password(data.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Incorrect password for this email.")
+        raise failed(401, "Incorrect password for this email.")
     return _login(request, response, repo, user)
 
 
@@ -163,7 +164,7 @@ def providers() -> dict:
 def reset_request(request: Request, data: ResetRequest) -> dict:
     """Always the same 202 and body, whether or not the address exists (F8-AC3)."""
     repo: Repository = request.app.state.repo
-    _hit_rate_limit(repo, "reset", data.email, 3)
+    _hit_rate_limit(repo, "reset_email", data.email, rate_limit.RESET_EMAIL_LIMIT)
 
     user = repo.get_user_by_email(data.email.lower())
     if user:
@@ -293,7 +294,7 @@ def google_callback(
     if not user:
         user = repo.create_user(email, None, google_sub, info.get("name"))
 
-    sweep_expired()
+    repo.sweep_expired()
     resp = RedirectResponse(url=f"{settings.APP_ORIGIN}/", status_code=302)
     set_session_cookie(resp, create_session(repo, user["id"]))
     for key in ("fl_g_state", "fl_g_verifier"):

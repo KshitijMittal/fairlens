@@ -10,7 +10,7 @@ from app.auth.security import hash_token
 from app.auth.sessions import optional_user
 from app.core import result_cache
 from app.db import Repository
-from app.services import llm
+from app.services import llm, rate_limit
 
 router = APIRouter(tags=["chat"])
 
@@ -79,6 +79,8 @@ def post_chat(
             raise HTTPException(status_code=404, detail="Not found")
         stored = True
 
+    identifier = str(user_id) if user_id else rate_limit.ip_identifier(request)
+    rate_limit.enforce(repo, "ai_call", identifier, rate_limit.AI_CALL_LIMIT)
     answer = llm.answer_question(payload, question, repo=repo if stored else None,
                                  analysis_id=parsed if stored else None)
     if stored:
@@ -98,5 +100,7 @@ def shared_chat(
     row = repo.get_analysis_by_share_token(hash_token(token))
     if not row:
         raise HTTPException(status_code=404, detail="Not found")
+    rate_limit.enforce(repo, "ai_call", rate_limit.ip_identifier(request),
+                       rate_limit.AI_CALL_LIMIT)
     answer = llm.answer_question(row["result"], question, repo=repo, analysis_id=row["id"])
     return JSONResponse(content=answer, headers={"Cache-Control": "no-store"})

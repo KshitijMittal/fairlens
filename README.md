@@ -100,6 +100,7 @@ then start.
 | `BREVO_SENDER` | M2 | Verified sender address in Brevo |
 | `GEMINI_API_KEY` | M6 | AI narrative (optional; template works without) |
 | `OPENROUTER_API_KEY` | M6 | Fallback AI provider |
+| `RATE_LIMIT_PEPPER` | M8 (production) | Pepper for hashing client IPs in rate-limit counters; production boot refuses to start without it |
 
 Copy `.env.example` to `.env` and fill in values. The app starts in template-fallback mode if AI keys are missing.
 
@@ -116,7 +117,7 @@ Copy `.env.example` to `.env` and fill in values. The app starts in template-fal
 | **M5 — Report, Share, History, Account** | ✅ Complete (local) | Short and full print with the light palette, stored JSON download, technical jump, hashed share create/list/revoke with immediate 404, read-only `/shared/[token]`, history with sample chip/filter, load more and confirmed delete, account theme preference, password change and typed-phrase deletion with single-query counts; unit, integration and Playwright specs pass locally. Not yet deployed |
 | **M6 — Narrative & Chat** | ✅ Complete (local) | Gemini primary / OpenRouter fallback with digit guard and placeholder substitution, labelled template fallback, result-hash cache with `prompt_version`, owner chat transcript, share-viewer chat answered and discarded, citations from stored metric keys, chat panel hidden in print; unit, integration and Playwright narrative specs pass locally. Not yet deployed |
 | **M7 — Verification** | ⏳ Complete (local) | Committed `backend/openapi.json` with a reproducible export script and `openapi-typescript` client in `web/lib/api-types.ts` checked by `git diff --exit-code`; `.github/workflows/ci.yml` runs contract, unit/golden/integration/log-hygiene tests, builds the image and boots it to migrate and analyse a sample, then runs the full Playwright suite including `@axe-core/playwright` checks on four verdict states and login. 133 backend and 33 Playwright tests pass locally. Vercel previews come from its GitHub integration. Workflow not yet run on GitHub and not deployed |
-| **M8 — Hardening** | ⏳ Pending | Rate limits, keep-alive, privacy page, startup secrets |
+| **M8 — Hardening** | ⏳ Complete (local) | Peppered per-IP 5/hour anonymous and per-account 20/hour analysis limits, separate 60/hour AI-call, 3/hour reset-email and 10/hour IP+email login-failure buckets, atomic UPSERT counters with computed `Retry-After` 429s, expired-session/used-reset-token/old-window sweeps on startup and login, production startup guard for sender and pepper, `/privacy` page linked from the landing footer, and a 14-minute keep-alive workflow. Unit, integration and Playwright suites pass locally; keep-alive workflow not yet run on GitHub and not deployed |
 
 ### Cut line items dropped (per plan IP5)
 
