@@ -4,22 +4,26 @@ import json
 import logging
 import os
 import queue
+import secrets
 import threading
 import time
 import uuid
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import (APIRouter, Depends, File, Form, HTTPException, Query, Request, Response,
+                     UploadFile)
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.auth import require_user
 from app.auth.sessions import optional_user
-from app.core import result_cache
+from app.core import repair_cache, result_cache
 from app.core.settings import SAMPLING_THRESHOLD
 from app.db import Repository
-from app.services import engine
-from app.services.parsing import build_confirmation_card, clean, detect, ParseError
+from app.services import engine, repairs
+from app.services.parsing import (build_confirmation_card, clean, detect, ParseError,
+                                  read_csv)
+from app.services.samples import read_sample
 from app.services.upload import compute_sha256, validate_and_read_upload
 
 logger = logging.getLogger(__name__)
@@ -189,8 +193,8 @@ async def run_analysis(
 async def list_analyses(
     request: Request,
     user_id: uuid.UUID = Depends(require_user),
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
 ) -> JSONResponse:
     repo: Repository = request.app.state.repo
     analyses = repo.list_analyses(user_id, limit=limit, offset=offset)
@@ -222,3 +226,189 @@ async def get_analysis(
     if not payload:
         raise HTTPException(status_code=404, detail="Not found")
     return JSONResponse(content=payload)
+
+
+REPAIR_NOTE = ("Historical checks (C1) describe the past and cannot be changed by a repair. "
+               "A Recommended repair moved every failing model-side check to Pass with an "
+               "accuracy loss of at most 2 points.")
+REPAIR_FIELDS = ("strategy", "label", "changed_rows", "changed_columns", "dropped_columns",
+                 "accuracy_before", "parity_after", "amplification_after", "tpr_gap_after",
+                 "accuracy_after", "verdict_after", "recommended", "summary")
+
+
+def _repair_notice(parent: dict, rows: list[dict]) -> str | None:
+    if any(row["recommended"] for row in rows):
+        return None
+    states = {c["code"]: c["state"] for c in parent["checks"]}
+    failing = [code for code in repairs.MODEL_CHECKS if states.get(code) == "fail"]
+    if failing:
+        return "No repair recovered the failing check on this data."
+    return "This analysis has no failing model-side check, so no repair is marked Recommended."
+
+
+def _repair_body(analysis_id: str, parent: dict, rows: list[dict]) -> dict:
+    strategies = []
+    order = list(repairs.LABELS)
+    for row in sorted(rows, key=lambda r: order.index(r["strategy"])):
+        entry = {key: row.get(key) for key in REPAIR_FIELDS}
+        entry["label"] = row.get("label") or repairs.LABELS[row["strategy"]]
+        strategies.append(entry)
+    return {
+        "analysis_id": analysis_id,
+        "strategies": strategies,
+        "recommended": [row["strategy"] for row in rows if row["recommended"]],
+        "notice": _repair_notice(parent, rows),
+        "note": REPAIR_NOTE,
+    }
+
+
+def _repair_error(code: str, title: str, status: int, detail: str) -> HTTPException:
+    return HTTPException(status_code=status,
+                         detail=_problem(code, title, status, detail))
+
+
+@router.post("/{analysis_id}/repairs", response_model=None)
+async def run_repairs(
+    request: Request,
+    analysis_id: str,
+    file: UploadFile | None = File(None),
+    drop_columns: str = Form("[]"),
+    user_id: uuid.UUID | None = Depends(optional_user),
+) -> JSONResponse:
+    """Run the three F6 repairs against the parent under its seed and folds."""
+    try:
+        parsed_id = uuid.UUID(analysis_id)
+    except ValueError:
+        raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+    key = str(parsed_id)
+
+    repo: Repository = request.app.state.repo
+    parent = result_cache.get(key)
+    stored = False
+    if parent is None:
+        if user_id is None or repo.get_analysis_owner(parsed_id) != user_id:
+            raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+        parent = repo.get_analysis(parsed_id)
+        if parent is None:
+            raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+        stored = True
+
+    # The rows are never stored, so a stored analysis needs its file again.
+    if file is not None:
+        file_bytes, _file_type, raw_frame, _meta = await validate_and_read_upload(request, file, None)
+    else:
+        slug = (parent["dataset"].get("sample") or {}).get("slug")
+        file_bytes = read_sample(slug) if slug else None
+        if file_bytes is None:
+            raise _repair_error(
+                "repair_file_required", "File needed", 422,
+                "Upload the same file again so the repair can be re-run. "
+                "FairLens never stores your rows.")
+        raw_frame, _meta = read_csv(file_bytes)
+
+    if compute_sha256(file_bytes) != parent["dataset"]["sha256"]:
+        raise _repair_error(
+            "file_mismatch", "Different file", 422,
+            "This file does not match the analysed dataset. Upload the exact file "
+            "that produced this report.")
+
+    confirmation = parent["confirmation"]
+    outcome = confirmation["outcome"]["column"]
+    group = confirmation["groups"]["column"]
+    frame, clean_stats = clean(raw_frame)
+    if outcome not in frame.columns or group not in frame.columns:
+        raise _repair_error("file_mismatch", "Different columns", 422,
+                            "This file does not have the analysed outcome and group columns.")
+    if frame[group].nunique(dropna=True) < 2:
+        raise _repair_error("single_value_demographic", "Only one group", 422,
+                            f"The demographic column '{group}' must contain at least two values.")
+
+    try:
+        requested = json.loads(drop_columns)
+        if (not isinstance(requested, list) or len(requested) > 60
+                or not all(isinstance(column, str) for column in requested)):
+            raise ValueError
+    except (json.JSONDecodeError, ValueError):
+        raise _repair_error("invalid_drop_columns", "Invalid selection", 422,
+                            "drop_columns must be a JSON list of column names.")
+
+    rows = await asyncio.to_thread(repairs.run_all, file_bytes, frame, clean_stats,
+                                   parent, requested)
+
+    tokens = {row["strategy"]: secrets.token_urlsafe(24) for row in rows}
+    body = _repair_body(key, parent, rows)
+    for entry in body["strategies"]:
+        entry["download_token"] = tokens[entry["strategy"]]
+    repair_cache.put(key, body, {tokens[row["strategy"]]: (row["filename"], row["csv"])
+                                 for row in rows})
+
+    if stored:
+        repo.delete_children(parsed_id, user_id)
+        for row in rows:
+            child = row["payload"]
+            child["id"] = str(uuid.uuid4())
+            repo.create_analysis(child, user_id, parent_id=parsed_id,
+                                 repair_strategy=row["strategy"])
+        repo.replace_repairs(parsed_id, [
+            {name: row[name] for name in ("strategy", "changed_rows", "changed_columns",
+                                          "dropped_columns", "parity_after",
+                                          "amplification_after", "tpr_gap_after",
+                                          "accuracy_after", "verdict_after",
+                                          "recommended", "summary")}
+            for row in rows
+        ])
+
+    return JSONResponse(content=body)
+
+
+@router.get("/{analysis_id}/repairs")
+async def get_repairs(
+    request: Request,
+    analysis_id: str,
+    user_id: uuid.UUID | None = Depends(optional_user),
+) -> JSONResponse:
+    """The last comparison for this analysis, from memory or the database."""
+    try:
+        parsed_id = uuid.UUID(analysis_id)
+    except ValueError:
+        raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+    key = str(parsed_id)
+
+    cached = repair_cache.get(key)
+    if cached:
+        return JSONResponse(content=cached["body"])
+
+    repo: Repository = request.app.state.repo
+    parent = result_cache.get(key)
+    if parent is None:
+        if user_id is None or repo.get_analysis_owner(parsed_id) != user_id:
+            raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+        parent = repo.get_analysis(parsed_id)
+        if parent is None:
+            raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+
+    rows = repo.get_repairs(parsed_id)
+    return JSONResponse(content=_repair_body(key, parent, rows))
+
+
+@router.get("/{analysis_id}/repairs/{strategy}/download")
+async def download_repair(analysis_id: str, strategy: str, token: str) -> Response:
+    """Serve a repaired CSV from the short-lived in-memory store."""
+    if strategy not in repairs.LABELS:
+        raise _repair_error("not_found", "Not found", 404, "Unknown repair strategy.")
+    try:
+        parsed_id = uuid.UUID(analysis_id)
+    except ValueError:
+        raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
+
+    entry = repair_cache.get(str(parsed_id))
+    file = (entry["files"].get(token) if entry else None)
+    if file is None:
+        raise _repair_error(
+            "download_expired", "Download expired", 410,
+            "Repaired files are kept for 30 minutes. Run the repairs again to refresh them.")
+    filename, data = file
+    return Response(content=data, media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"',
+                             "Cache-Control": "no-store"})
+

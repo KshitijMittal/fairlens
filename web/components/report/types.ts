@@ -30,7 +30,8 @@ export interface Analysis {
   engine_version: string;
   duration_ms: number;
   seed: number;
-  dataset: { name: string; rows: number; columns: number; is_sample: boolean };
+  dataset: { name: string; rows: number; columns: number; is_sample: boolean;
+    sample?: { slug: string } | null };
   confirmation: {
     outcome: { column: string; positive_value: string; positive_count: number };
     groups: { column: string; values: { label: string; n: number }[] };

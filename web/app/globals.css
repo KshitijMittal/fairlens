@@ -1516,7 +1516,8 @@ body:has(dialog[open]) {
   .upload,
   .footer,
   .stepper,
-  .confirm__actions {
+  .confirm__actions,
+  .repairs__controls {
     display: none;
   }
 
@@ -1555,3 +1556,79 @@ body:has(dialog[open]) {
     transition: none !important;
   }
 }
+
+/* --- Repairs (UI_UX 6.16, F6) ----------------------------------------- */
+
+.repairs__controls {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  margin-top: 20px;
+}
+
+.repairs__options {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.repairs__file {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.repairs__file input {
+  font-size: 13px;
+  max-width: 100%;
+}
+
+.repairs__check {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+.repairs__proxies {
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  padding: 10px 14px;
+  width: 100%;
+}
+
+.repairs__proxies summary {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.repairs__badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pass-tint);
+  color: var(--pass);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.repairs__summary td {
+  padding-top: 0;
+  border-bottom-width: 2px;
+}
+
+.repairs__notice {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
+  background: var(--warn-tint);
+  color: var(--ink);
+  font-size: 13px;
+}
+

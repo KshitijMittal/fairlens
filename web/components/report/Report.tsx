@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import { type Analysis, type Check, type GroupRow, STATE, displayGroup, fixed, interval,
   thresholdText } from "./types";
+import Repairs from "./Repairs";
 import Technical from "./Technical";
 
 const SECTIONS = [
@@ -9,6 +10,7 @@ const SECTIONS = [
   { id: "checks", title: "The checks" },
   { id: "affected", title: "Who is affected" },
   { id: "meaning", title: "What this means" },
+  { id: "repairs", title: "What to do" },
   { id: "method", title: "The method" },
 ];
 
@@ -341,7 +343,11 @@ export default function Report({ result }: { result: Analysis }) {
           <Meaning result={result} />
         </Section>
 
-        <Section id="method" index={4} title={SECTIONS[4].title}>
+        <Section id="repairs" index={4} title={SECTIONS[4].title}>
+          <Repairs result={result} />
+        </Section>
+
+        <Section id="method" index={5} title={SECTIONS[5].title}>
           <Technical result={result} />
         </Section>
 

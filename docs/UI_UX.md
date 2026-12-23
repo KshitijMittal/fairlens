@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 3.3 (19 Nov: the dropzone is the hero; landing preview and separate upload panel removed) |
+| **Version** | 3.4 (23 Dec: repairs component documented; offered only for Fail and Warn) |
 | **Status** | **Built.** R1–R4 landed in the working tree; §13.4 lists the few places the code is simpler than this spec |
 | **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/BACKEND_SCHEMA.md` v2.2 |
 | **Relationship to the code** | Copy in §7 is server-authored and must match `backend/app/core/report_text.py`. Everything else is frontend-only |
@@ -512,6 +512,18 @@ Same ground, no dark panel, no monospace prose. Order: methodology note, metric 
 
 59 px of content on the landing only: privacy line and disclaimer in `small` `ink-muted`, and a GitHub link. No engine version on the landing: it would be a second, silently-stale copy of a value the report already prints from the payload. On the report, the same lines sit under the method section. No sitemap, no social links.
 
+### 6.16 Repairs
+
+| Element | Specification |
+|---|---|
+| Offered | Only for Fail and Warn. Pass shows one line: all five checks passed, nothing to repair. Inconclusive is suppressed with one line naming the checks that could not be judged, because a repair cannot create missing rows or outcomes (v3.4) |
+| Intro | One paragraph: a repair changes the training data, not the past; every option is re-scored with the same folds and seed as the report |
+| Idle | The three options with a one-line description each: Reweigh, Resample, Drop sensitive column and proxies |
+| File | A sample needs no upload. Any other run asks for the same file again; the server checks SHA-256 and refuses a mismatch |
+| Running | The run button is disabled while busy with a status line; a sample re-runs from the bundled CSV |
+| Complete | Table: Option, What changed, Model parity, Amplification, Equal-opportunity gap, Accuracy (before), Verdict after, File. A Recommended badge where earned, the server notice when nothing is recommended, and a CSV download per strategy (token kept 30 minutes) |
+| Copy | All figures and sentences come from the payload; the client computes none |
+
 ---
 
 ## 7. The copy (verbatim)
@@ -822,10 +834,11 @@ R1–R4 landed on 18 Nov 2026. These are the places the code is deliberately sim
 
 | Version | Date | Change |
 |---|---|---|
+| 3.4 | 23 Dec 2026 | **Repairs documented as built (§6.16)**: shown only for Fail and Warn; Pass and Inconclusive get one line instead of controls |
 | 3.3 | 19 Nov 2026 | **The dropzone is the hero**: the upload section and its scroll-to button are gone, the app bar keeps one action, and the landing preview is removed because the sample cards already say what a run produces. Signed out, the same dropzone opens the dialog. API detail objects render as their sentence instead of [object Object]. 17 specs green |
 | 2.2 | 16 Nov 2026 | Editorial direction; report components; shell tokens; html-level theme |
 | **3.0** | **17 Nov 2026** | **Precise product redesign: serif removed, neutral palette, new landing and report structure, mapping panel, stepper. Design target; build remains 2.2 until R4** |
 | **3.1** | **18 Nov 2026** | **R1–R4 built: Geist self-hosted, new landing and report order, KPI strip, aside, mapping panel, stepper, auth column; 13 specs green. §13.4 records the six places the code is simpler** |
 | **3.2** | **18 Nov 2026** | **Landing cut from six sections to four; hero preview now the loan run; sign-in is one native dialog opened from the app bar, hero and upload prompt; reset gets a drawn tick/cross with the address and “Change email”; press, lift, dialog and draw motion added; docs and specs updated. 16 specs green** |
 
-*End of UI/UX v3.2.*
+*End of UI/UX v3.4.*

@@ -271,6 +271,14 @@ class Repository:
                 {"id": str(analysis_id), "user_id": str(user_id)},
             )
 
+    def delete_children(self, analysis_id: uuid.UUID, user_id: uuid.UUID) -> None:
+        """Drop the repair children of a stored analysis before regenerating them."""
+        with self._pool.connection() as conn:
+            conn.execute(
+                q.get_query("analyses_children_delete"),
+                {"parent_id": str(analysis_id), "user_id": str(user_id)},
+            )
+
     # --- Checks & Groups ---
 
     def get_checks(self, analysis_id: uuid.UUID) -> list[dict]:
@@ -337,7 +345,9 @@ class Repository:
                 for r in repairs:
                     cur = conn.execute(
                         q.get_query("repairs_insert"),
-                        {**r, "analysis_id": str(analysis_id)},
+                        {**r, "analysis_id": str(analysis_id),
+                         "changed_columns": Jsonb(r.get("changed_columns") or []),
+                         "dropped_columns": Jsonb(r.get("dropped_columns") or [])},
                     )
                     results.append(cur.fetchone())
                 return results

@@ -70,18 +70,20 @@ def _influence(frame: pd.DataFrame, features: list[str], categorical: list[str],
                 "features": []}
 
 
-def _maybe_sample(frame: pd.DataFrame, seed: int, confirmations: dict) -> tuple[pd.DataFrame, dict | None]:
+def _maybe_sample(frame: pd.DataFrame, seed: int,
+                  confirmations: dict) -> tuple[pd.DataFrame, dict | None, np.ndarray | None]:
     """
     Apply deterministic sampling if frame exceeds threshold and sampling is configured.
 
-    Returns (sampled_frame, sampling_metadata or None).
+    Returns (sampled_frame, sampling_metadata or None, kept row indices or None).
+    The indices let a caller that supplied per-row weights stay aligned.
     """
     if len(frame) <= SAMPLING_THRESHOLD:
-        return frame, None
+        return frame, None, None
 
     sampling_config = confirmations.get("sampling")
     if not sampling_config or not sampling_config.get("enabled"):
-        return frame, None
+        return frame, None, None
 
     sample_size = min(sampling_config.get("size", SAMPLING_THRESHOLD), len(frame))
     sample_seed = sampling_config.get("seed", seed)
@@ -100,7 +102,7 @@ def _maybe_sample(frame: pd.DataFrame, seed: int, confirmations: dict) -> tuple[
         "seed": int(sample_seed),
         "method": "random",
     }
-    return sampled_frame, sampling_meta
+    return sampled_frame, sampling_meta, indices
 
 
 def _bootstrap(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
@@ -170,9 +172,16 @@ def _cramers_v(a: pd.Series, b: pd.Series) -> float:
 
 def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         frame: pd.DataFrame | None = None, clean_stats: dict | None = None,
-        progress=None) -> dict:
+        progress=None, sample_weight: np.ndarray | None = None,
+        drop_features: tuple[str, ...] = (), with_influence: bool = True,
+        seed_override: int | None = None) -> dict:
     """Analyse a dataset. `frame`, when given, is already parsed and cleaned by
-    the caller; `progress(index)` is called at each of the five engine stages."""
+    the caller; `progress(index)` is called at each of the five engine stages.
+
+    `sample_weight`, `drop_features`, `with_influence` and `seed_override` exist
+    for repairs (M4): a repair must reuse the parent's seed and folds (F6-AC2),
+    may drop columns from the features it trains on, and may skip SHAP.
+    """
     started = time.perf_counter()
     confirmations = confirmations or {}
 
@@ -213,10 +222,13 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     groups = frame[group_col].astype(str).str.strip().str.lower().to_numpy()
     labels = sorted(set(groups))
 
-    seed = derive_seed(raw, {"outcome": outcome_col, "positive": positive, "group": group_col})
+    seed = seed_override if seed_override is not None else derive_seed(
+        raw, {"outcome": outcome_col, "positive": positive, "group": group_col})
 
     # Apply sampling if configured
-    frame, sampling_meta = _maybe_sample(frame, seed, confirmations)
+    frame, sampling_meta, kept = _maybe_sample(frame, seed, confirmations)
+    if kept is not None and sample_weight is not None:
+        sample_weight = np.asarray(sample_weight, dtype=float)[kept]
     if sampling_meta:
         # Re-derive arrays after sampling
         y = (frame[outcome_col] == positive).astype(int).to_numpy()
@@ -235,7 +247,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
             age_bands.append({"band": str(band), "n": int(mask.sum()),
                               "positives": int((mask & (y == 1)).sum())})
 
-    features = [c for c in frame.columns if c != outcome_col]
+    features = [c for c in frame.columns if c != outcome_col and c not in drop_features]
     categorical = [c for c in features if not is_numeric_dtype(frame[c])]
     numeric = [c for c in features if c not in categorical]
     x = frame[features].copy()
@@ -253,7 +265,8 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         )
         model = Pipeline([("pre", pre),
                           ("clf", LogisticRegression(max_iter=1000))])
-        model.fit(x.iloc[train_idx], y[train_idx])
+        model.fit(x.iloc[train_idx], y[train_idx],
+                  clf__sample_weight=None if sample_weight is None else sample_weight[train_idx])
         oof[test_idx] = model.predict_proba(x.iloc[test_idx])[:, 1]
 
     oof_labels = (oof >= POSITIVE_RATE_THRESHOLD).astype(int)
@@ -408,7 +421,9 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     ]
 
     step(5)
-    influence = _influence(frame, features, categorical, numeric, y)
+    influence = (_influence(frame, features, categorical, numeric, y) if with_influence else
+                 {"available": False, "reason": "skipped", "method": "mean absolute SHAP",
+                  "rows": 0, "features": []})
     proxies = []
     for c in features:
         if c == group_col:
@@ -482,7 +497,9 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
             "numeric": [{"column": c, "imputed_median": clean_stats["imputed_medians"].get(c)}
                         for c in numeric],
             "dropped": [{"column": c, "reason": "empty column"}
-                        for c in clean_stats["dropped_empty_columns"]],
+                        for c in clean_stats["dropped_empty_columns"]]
+                      + [{"column": c, "reason": "dropped by repair"}
+                         for c in drop_features if c in frame.columns],
             "grouped_rare": [],
         },
         "influence": influence,

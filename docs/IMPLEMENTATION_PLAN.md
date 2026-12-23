@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Version** | 1.9 (19 Nov: docs synced to `UI_UX.md` v3.3; landing is the dropzone) |
-| **Status** | M1 and M2 complete and deployed; M3 and the shell conversion complete locally. `UI_UX.md` v3.3 is built (19 Nov 2026); R1–R4 in its §13 all landed, plus the sign-in dialog, reset states, motion, and the v3.2/v3.3 landing cuts; 17 Playwright specs pass |
-| **Date** | 19 November 2026 |
-| **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.3, `docs/BACKEND_SCHEMA.md` v2.2 |
+| **Version** | 2.0 (23 Dec: M4 repairs implemented locally; docs synced to `UI_UX.md` v3.4) |
+| **Status** | M1 and M2 complete and deployed; M3, M4 and the shell conversion complete locally; M5–M8 pending. `UI_UX.md` v3.4 is built (23 Dec 2026); §6.16 documents the repairs component and its Fail/Warn-only gating. Repairs unit, integration and Playwright specs pass locally; not yet deployed |
+| **Date** | 23 December 2026 |
+| **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.4, `docs/BACKEND_SCHEMA.md` v2.2 |
 | **Relationship to the TRD** | TRD §13.2 names the milestones. This document makes each one executable: files, commands, tests, and what to drop |
 
 ---
@@ -315,6 +315,8 @@ Two runs on the same file produce identical CSV hashes (F6-AC7).
 - `web/e2e/repairs.spec.ts` — file absent → picker → fingerprint check → comparison; wrong file is refused with both fingerprints.
 
 **If it runs long:** drop-proxies goes, but the cut line says repairs last — so this is the milestone that must absorb slippage rather than pass it on.
+
+**Status: COMPLETE locally, not yet deployed.** All three strategies reuse the parent seed and folds and skip SHAP; reweigh adds `instance_weight`, resample changes the group-outcome mix within three times the original rows, drop-proxies removes the sensitive column and any flagged correlates selected. A stored run checks the re-uploaded file against `source_sha256` and refuses a mismatch; a sample re-runs from the bundled CSV, and an anonymous sample keeps its comparison in memory. Stored runs write three child analyses and replace comparison rows by delete+insert in one transaction. The UI offers repairs only for Fail and Warn (Pass and Inconclusive show one line), lists the three options when idle, and renders the server-authored comparison, notice and CSV downloads. `tests/test_repairs.py`, `tests/integration/test_repairs_refresh.py` and `web/e2e/repairs.spec.ts` pass locally. Not covered by the UI yet: the separate choosing/checking/wrong-file states in APP_FLOW §4.2 (a wrong file is still refused by the server and shown as an error notice).
 
 ---
 

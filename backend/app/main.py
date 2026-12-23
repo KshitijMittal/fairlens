@@ -4,7 +4,6 @@ import sys
 import time
 import uuid
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -17,25 +16,9 @@ from app.core.config import settings
 from app.core.settings import ENGINE_VERSION
 from app.db import Repository, close_pool, get_pool, init_db
 from app.services import engine
+from app.services.samples import SAMPLE_FILES, SAMPLES_DIR
 
 logger = logging.getLogger(__name__)
-
-
-def _samples_dir() -> Path:
-    here = Path(__file__).resolve()
-    for parent in here.parents:
-        candidate = parent / "samples"
-        if (candidate / "scholarship.csv").exists():
-            return candidate
-    return here.parents[1] / "samples"
-
-
-SAMPLES_DIR = _samples_dir()
-SAMPLE_FILES = {
-    "scholarship": "scholarship.csv",
-    "loan_approvals": "loan_approvals.csv",
-    "hiring_shortlist": "hiring_shortlist.csv",
-}
 
 
 def _startup_guards() -> None:
