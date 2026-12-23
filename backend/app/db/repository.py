@@ -234,13 +234,27 @@ class Repository:
 
         return payload
 
+    def _with_narrative(self, conn, analysis_id: uuid.UUID, payload: dict) -> dict:
+        """Prefer the stored narrative row; fall back to the payload's template."""
+        row = conn.execute(
+            q.get_query("narrative_by_analysis"),
+            {"analysis_id": str(analysis_id)},
+        ).fetchone()
+        if row:
+            payload["narrative"] = {
+                "kind": row["kind"], "body": row["body"], "provider": row["provider"],
+            }
+        return payload
+
     def get_analysis(self, analysis_id: uuid.UUID) -> dict | None:
         with self._pool.connection() as conn:
             row = conn.execute(
                 q.get_query("analyses_by_id"),
                 {"id": str(analysis_id)},
             ).fetchone()
-        return row["result"] if row else None
+            if not row:
+                return None
+            return self._with_narrative(conn, analysis_id, row["result"])
 
     def get_analysis_owner(self, analysis_id: uuid.UUID) -> uuid.UUID | None:
         with self._pool.connection() as conn:
@@ -256,7 +270,11 @@ class Repository:
                 q.get_query("analyses_by_share_token"),
                 {"token_hash": token_hash},
             )
-            return cur.fetchone()
+            row = cur.fetchone()
+            if not row:
+                return None
+            row["result"] = self._with_narrative(conn, row["id"], row["result"])
+            return row
 
     def list_analyses(
         self, user_id: uuid.UUID, limit: int = 50, offset: int = 0,
@@ -382,7 +400,7 @@ class Repository:
                     "analysis_id": str(analysis_id),
                     "role": role,
                     "body": body,
-                    "citations": json.dumps(citations),
+                    "citations": Jsonb(citations),
                 },
             )
             return cur.fetchone()
@@ -473,7 +491,7 @@ class Repository:
                     "analysis_id": str(analysis_id) if analysis_id else None,
                     "kind": kind,
                     "prompt_version": prompt_version,
-                    "response": json.dumps(response),
+                    "response": Jsonb(response),
                 },
             )
             return cur.fetchone()

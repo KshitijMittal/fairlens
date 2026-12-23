@@ -30,6 +30,9 @@ services:
       - BREVO_SENDER=${BREVO_SENDER}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - OPENROUTER_BASE_URL=${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
       - APP_ORIGIN=${APP_ORIGIN:-http://localhost:3000}
     ports:
       - "7860:7860"

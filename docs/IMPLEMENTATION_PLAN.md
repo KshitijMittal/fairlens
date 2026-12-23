@@ -381,6 +381,8 @@ curl.exe -s -b cookies.txt https://<app>/v1/analyses/<id> | grep -c '"provider"'
 
 **If it runs long:** chat goes first, then the AI narrative (template stays).
 
+**Status: COMPLETE locally, not yet deployed.** Narrative and chat share `backend/app/services/llm.py`: Gemini first, OpenRouter failover, then the complete template; raw model responses with any digit or unknown/stray placeholder syntax are rejected before server-authored placeholder values are substituted, and the fallback is labelled template-generated in the report. Stored narratives live in `analysis_narratives` and are overlaid on reads without mutating immutable `analyses.result`; result-hash cache keys include `prompt_version` and provider. Owner chat stores turns in `chat_messages`; share viewers use `POST /v1/shared/{token}/chat` and their questions are never added to the owner's transcript. The report renders a closed-by-default chat panel hidden in print, and the footer label follows `narrative.kind`. `tests/test_llm_guard.py`, `tests/test_chat_scope.py`, `tests/integration/test_llm_cache.py` and `web/e2e/narrative.spec.ts` pass locally; live provider calls were not exercised because no keys are configured, and template/fallback mode is the verified local path. Anonymous sample runs generate the narrative in memory only and write no rows.
+
 ---
 
 ### M7 — Verification

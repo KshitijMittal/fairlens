@@ -8,14 +8,14 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api import account, analyses, auth, shares
+from app.api import account, analyses, auth, chat, shares
 from app.api.auth import GOOGLE_SCOPES, SENSITIVE_GOOGLE_SCOPES
 from app.auth.sessions import optional_user, sweep_expired
 from app.core import result_cache
 from app.core.config import settings
 from app.core.settings import ENGINE_VERSION
 from app.db import Repository, close_pool, get_pool, init_db
-from app.services import engine
+from app.services import engine, llm
 from app.services.samples import SAMPLE_FILES, SAMPLES_DIR
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,7 @@ app.include_router(auth.router)
 app.include_router(auth.me_router)
 app.include_router(account.router)
 app.include_router(analyses.router)
+app.include_router(chat.router)
 app.include_router(shares.router)
 
 
@@ -107,10 +108,16 @@ async def run_sample(slug: str, request: Request,
     result["dataset"]["sample"] = {"slug": slug}
 
     if user_id:
-        request.app.state.repo.create_analysis(result, user_id)
+        repo = request.app.state.repo
+        generated = llm.generate_narrative(result, repo=repo)
+        repo.create_analysis(result, user_id)
+        result["narrative"] = llm.narrative_payload(generated)
+        llm.remember_narrative(repo, result, generated)
     else:
         # Anonymous runs are never written to the database; the payload lives in
         # the in-process cache for 30 minutes (BACKEND_SCHEMA 3.1).
+        generated = llm.generate_narrative(result)
+        result["narrative"] = llm.narrative_payload(generated)
         result_cache.put(result["id"], result)
     return JSONResponse(content=result)
 

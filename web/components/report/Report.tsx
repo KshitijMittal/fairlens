@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 
 import { type Analysis, type Check, type GroupRow, STATE, displayGroup, fixed, interval,
   thresholdText } from "./types";
+import Chat from "./Chat";
 import Repairs from "./Repairs";
 import ReportActions from "./ReportActions";
 import Technical from "./Technical";
@@ -302,7 +303,17 @@ function CheckRow({ check, counts }: {
   );
 }
 
+function narrativeLabel(result: Analysis): string {
+  if (result.narrative.kind === "ai") {
+    return result.narrative.provider
+      ? `AI-generated narrative (${result.narrative.provider})`
+      : "AI-generated narrative";
+  }
+  return "Template-generated narrative";
+}
+
 function Meaning({ result }: { result: Analysis }) {
+  const paragraphs = result.narrative.body.split(/\n\s*\n/).filter((part) => part.trim());
   return (
     <div className="meaning">
       <p className="meaning__lead">{result.amplification.sentence}</p>
@@ -313,7 +324,12 @@ function Meaning({ result }: { result: Analysis }) {
         </p>
       ))}
       <div className="meaning__body">
-        <p className="muted">{result.narrative.body}</p>
+        <p className="label" data-testid="narrative-label">{narrativeLabel(result)}</p>
+        {paragraphs.map((paragraph, index) => (
+          <p key={index} className="muted" style={{ marginTop: index === 0 ? 8 : undefined }}>
+            {paragraph}
+          </p>
+        ))}
       </div>
     </div>
   );
@@ -353,6 +369,8 @@ export default function Report({ result, viewer = false, token }: {
           <Meaning result={result} />
         </Section>
 
+        <Chat result={result} viewer={viewer} token={token} />
+
         <ReportActions result={result} viewer={viewer} token={token} />
 
         <Section id="repairs" index={4} title={SECTIONS[4].title}>
@@ -369,8 +387,8 @@ export default function Report({ result, viewer = false, token }: {
         <footer className="report__foot small">
           <p>{result.privacy_line}</p>
           <p>{result.disclaimer}</p>
-          <p className="faint">
-            Template-generated narrative · engine {result.engine_version} · {result.duration_ms} ms
+          <p className="faint" data-testid="narrative-note">
+            {narrativeLabel(result)} · engine {result.engine_version} · {result.duration_ms} ms
           </p>
         </footer>
       </div>

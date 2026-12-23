@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str | None = None
     BREVO_API_KEY: str | None = None
     BREVO_SENDER: str | None = None
+    GEMINI_API_KEY: str | None = None
+    OPENROUTER_API_KEY: str | None = None
+    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
 
     @property
     def cookie_secure(self) -> bool:

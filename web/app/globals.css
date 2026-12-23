@@ -1956,11 +1956,60 @@ body:has(dialog[open]) {
   margin-top: 0;
 }
 
+/* --- Chat (M6) -------------------------------------------------------- */
+
+.chat {
+  margin-top: 32px;
+  padding: 16px 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.chat__body {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.chat__messages {
+  display: grid;
+  gap: 12px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.chat__message {
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.chat__message--user {
+  background: var(--sunken);
+}
+
+.chat__form {
+  display: grid;
+  gap: 6px;
+}
+
+.chat__row {
+  display: flex;
+  gap: 8px;
+}
+
+.chat__row .input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* --- Print additions (M5) --------------------------------------------- */
 
 @media print {
   .report-actions,
   .shared-banner,
+  .chat,
   dialog {
     display: none !important;
   }

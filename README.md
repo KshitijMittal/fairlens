@@ -13,6 +13,7 @@ Upload a CSV (or use one of the three bundled samples), confirm what the columns
 - **Technical view** — per-group rates, TPR/FPR, model card, encoding, proxy scan
 - **Repairs** — reweigh, resample, drop-proxies; each re-run on the re-uploaded file, compared side by side
 - **Report** — short and full, print-ready, with a share link that can be revoked
+- **Narrative and chat** — AI prose checked against server-authored placeholders with a labelled template fallback, and report-scoped chat with metric citations
 - **Account** — password, Google sign-in, theme, delete with a cascade that leaves zero rows
 
 ## What it does NOT do
@@ -113,7 +114,7 @@ Copy `.env.example` to `.env` and fill in values. The app starts in template-fal
 | **M3 — Verdict Interface** | ✅ Complete (local) | `UI_UX.md` v3.3 built: Geist Sans/Mono self-hosted, neutral token set, a 56 px app bar with one action, a hero whose second column is the dropzone, the four lead blocks with verbatim copy, five check rows with intervals and methods, SVG selection-rate chart with a data-table alternative, affected groups and amplification, collapsed technical view incl. influence, server-resolved theme with no flash, motion with `prefers-reduced-motion`. The confirmation mapping panel, six-step run log and auth dialog use the same system. 22 unit + 17 Playwright specs green, `tsc` clean, build green; not yet deployed |
 | **M4 — Repairs** | ✅ Complete (local) | Reweigh, resample, drop-proxies under the parent seed and folds; SHA-256 file check on re-upload; sample runs re-run from the bundled CSV; comparison table, recommendation rule, server notice, per-strategy CSV downloads kept 30 minutes; stored runs persist three child analyses and refresh by delete+insert; unit, integration and Playwright repairs specs pass locally; UI_UX §6.16 added (v3.4). Not yet deployed |
 | **M5 — Report, Share, History, Account** | ✅ Complete (local) | Short and full print with the light palette, stored JSON download, technical jump, hashed share create/list/revoke with immediate 404, read-only `/shared/[token]`, history with sample chip/filter, load more and confirmed delete, account theme preference, password change and typed-phrase deletion with single-query counts; unit, integration and Playwright specs pass locally. Not yet deployed |
-| **M6 — Narrative & Chat** | ⏳ Pending | AI narrative with guard, chat with citations |
+| **M6 — Narrative & Chat** | ✅ Complete (local) | Gemini primary / OpenRouter fallback with digit guard and placeholder substitution, labelled template fallback, result-hash cache with `prompt_version`, owner chat transcript, share-viewer chat answered and discarded, citations from stored metric keys, chat panel hidden in print; unit, integration and Playwright narrative specs pass locally. Not yet deployed |
 | **M7 — Verification** | ⏳ Pending | CI contract, image, accessibility, preview deployments |
 | **M8 — Hardening** | ⏳ Pending | Rate limits, keep-alive, privacy page, startup secrets |
 

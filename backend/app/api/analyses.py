@@ -20,7 +20,7 @@ from app.auth.sessions import optional_user
 from app.core import repair_cache, result_cache
 from app.core.settings import SAMPLING_THRESHOLD
 from app.db import Repository
-from app.services import engine, repairs
+from app.services import engine, llm, repairs
 from app.services.parsing import (build_confirmation_card, clean, detect, ParseError,
                                   read_csv)
 from app.services.samples import read_sample
@@ -99,7 +99,11 @@ def _execute(request: Request, file_bytes: bytes, frame, clean_stats: dict,
     result["dataset"]["sha256"] = compute_sha256(file_bytes)
     result["dataset"]["is_sample"] = False
     result["dataset"]["sheet"] = confirmations.get("sheet")
-    request.app.state.repo.create_analysis(result, user_id)
+    repo = request.app.state.repo
+    generated = llm.generate_narrative(result, repo=repo)
+    repo.create_analysis(result, user_id)
+    result["narrative"] = llm.narrative_payload(generated)
+    llm.remember_narrative(repo, result, generated)
     return result
 
 
