@@ -5,5 +5,6 @@ select
   verdict, deciding_checks, engine_version, duration_ms, created_at
 from top_level_analyses
 where user_id = %(user_id)s
+  and (%(include_samples)s or not is_sample)
 order by created_at desc
 limit %(limit)s offset %(offset)s;

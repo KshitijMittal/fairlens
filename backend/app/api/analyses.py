@@ -195,11 +195,31 @@ async def list_analyses(
     user_id: uuid.UUID = Depends(require_user),
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    include_samples: bool = Query(True),
 ) -> JSONResponse:
     repo: Repository = request.app.state.repo
-    analyses = repo.list_analyses(user_id, limit=limit, offset=offset)
+    analyses = repo.list_analyses(user_id, limit=limit, offset=offset,
+                                 include_samples=include_samples)
     return JSONResponse(content=jsonable_encoder(
         {"analyses": analyses, "limit": limit, "offset": offset}))
+
+
+@router.delete("/{analysis_id}", status_code=204)
+async def delete_analysis(
+    request: Request,
+    analysis_id: str,
+    user_id: uuid.UUID = Depends(require_user),
+) -> Response:
+    try:
+        parsed_id = uuid.UUID(analysis_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Not found")
+    repo: Repository = request.app.state.repo
+    owner = repo.get_analysis_owner(parsed_id)
+    if owner is None or owner != user_id:
+        raise HTTPException(status_code=404, detail="Not found")
+    repo.delete_analysis(parsed_id, user_id)
+    return Response(status_code=204)
 
 
 @router.get("/{analysis_id}")

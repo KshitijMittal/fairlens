@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import ConfirmationCard from "@/components/ConfirmationCard";
 import Dropzone from "@/components/Dropzone";
@@ -57,6 +57,13 @@ export default function Home() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmations, setConfirmations] = useState<any>(null);
+  const [accountDeleted, setAccountDeleted] = useState(false);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("account") === "deleted") {
+      setAccountDeleted(true);
+    }
+  }, []);
 
   const handleFileSelect = async (selectedFile: File, sheet?: string) => {
     setError(null);
@@ -161,6 +168,12 @@ export default function Home() {
               FairLens reads a CSV or XLSX, trains a throwaway model on it, and reports where it
               would pass on unequal treatment — five checks, one verdict, every figure explained.
             </p>
+            {accountDeleted && (
+              <p className="notice notice--success" role="status" data-testid="account-deleted"
+                style={{ marginTop: 16 }}>
+                Your account and its data are gone.
+              </p>
+            )}
           </div>
 
           {/* The tool is the hero's second column: one primary action, in place,

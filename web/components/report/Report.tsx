@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { type Analysis, type Check, type GroupRow, STATE, displayGroup, fixed, interval,
   thresholdText } from "./types";
 import Repairs from "./Repairs";
+import ReportActions from "./ReportActions";
 import Technical from "./Technical";
 
 const SECTIONS = [
@@ -318,11 +319,20 @@ function Meaning({ result }: { result: Analysis }) {
   );
 }
 
-export default function Report({ result }: { result: Analysis }) {
+export default function Report({ result, viewer = false, token }: {
+  result: Analysis;
+  viewer?: boolean;
+  token?: string;
+}) {
   const created = new Date(result.created_at).toISOString().slice(0, 10);
   return (
-    <main className="report">
+    <main className="report" data-viewer={viewer || undefined}>
       <div className="report__main">
+        {viewer && (
+          <p className="shared-banner small" data-testid="shared-banner">
+            Shared view — read only
+          </p>
+        )}
         <p className="small muted">
           {result.dataset.name} · {result.dataset.rows.toLocaleString("en-US")} rows · {created}
         </p>
@@ -343,12 +353,17 @@ export default function Report({ result }: { result: Analysis }) {
           <Meaning result={result} />
         </Section>
 
+        <ReportActions result={result} viewer={viewer} token={token} />
+
         <Section id="repairs" index={4} title={SECTIONS[4].title}>
-          <Repairs result={result} />
+          <Repairs result={result} viewer={viewer} token={token} />
         </Section>
 
         <Section id="method" index={5} title={SECTIONS[5].title}>
-          <Technical result={result} />
+          <Technical
+            result={result}
+            downloadHref={viewer && token ? `/api/v1/shared/${token}` : undefined}
+          />
         </Section>
 
         <footer className="report__foot small">

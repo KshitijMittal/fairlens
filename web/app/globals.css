@@ -1527,11 +1527,20 @@ body:has(dialog[open]) {
     max-width: none;
   }
 
-  details > summary {
+  .report details::details-content {
+    content-visibility: visible !important;
+    display: block !important;
+  }
+
+  .report figure details > summary,
+  #method > details > summary,
+  .repairs__proxies > summary {
     display: none;
   }
 
-  details > *:not(summary) {
+  .report figure details > *:not(summary),
+  #method > details > *:not(summary),
+  .repairs__proxies > *:not(summary) {
     display: block;
   }
 
@@ -1632,3 +1641,349 @@ body:has(dialog[open]) {
   font-size: 13px;
 }
 
+
+/* --- Utility pages, history and account (M5) -------------------------- */
+
+.page {
+  padding-top: 48px;
+  padding-bottom: 96px;
+}
+
+.page__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+}
+
+.page__sub {
+  margin-top: 8px;
+}
+
+.notice--success {
+  border-color: var(--pass);
+  background: var(--pass-tint);
+  color: var(--pass);
+}
+
+.empty-state {
+  margin-top: 32px;
+  padding: 32px 24px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: center;
+}
+
+.empty-state__actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+/* --- Report actions and share panel (M5) ------------------------------ */
+
+.report-actions {
+  margin-top: 32px;
+  padding: 16px 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.report-actions__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.report-actions__menu-wrap {
+  position: relative;
+}
+
+.report-actions__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  min-width: 220px;
+  padding: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.report-actions__menu button {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.report-actions__menu button:hover {
+  background: var(--sunken);
+}
+
+.share-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+
+.share-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-list__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.share-list__row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.share-list__url {
+  margin-top: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.share-list__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.shared-banner {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  background: var(--sunken);
+  color: var(--ink-muted);
+}
+
+/* --- History (M5) ----------------------------------------------------- */
+
+.history__filter {
+  display: flex;
+  gap: 8px;
+}
+
+.history-list {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.history-row--skeleton {
+  min-height: 116px;
+  background: var(--sunken);
+  animation: fl-pulse 1.2s var(--ease) infinite;
+}
+
+.history-row__main {
+  min-width: 0;
+}
+
+.history-row__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.history-row__name {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.history-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+  flex: none;
+}
+
+.history-row__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.history__more {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+@media (max-width: 640px) {
+  .history-row {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .history-row__side {
+    align-items: flex-start;
+  }
+}
+
+.confirm-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  width: min(480px, calc(100vw - 32px));
+  max-width: none;
+  height: fit-content;
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 24px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 100vmax rgb(9 9 11 / 0.45);
+}
+
+.confirm-dialog__actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+/* --- Account (M5) ----------------------------------------------------- */
+
+.account__section {
+  margin-top: 40px;
+  max-width: 720px;
+}
+
+.account__panel {
+  margin-top: 12px;
+  padding: 20px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.account__theme {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.account__theme legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+
+.account__theme-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.account__theme-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.account__danger {
+  border-color: var(--fail);
+}
+
+.account__counts {
+  margin: 12px 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.account__panel > * + * {
+  margin-top: 12px;
+}
+
+.account__panel.form > * + * {
+  margin-top: 0;
+}
+
+/* --- Print additions (M5) --------------------------------------------- */
+
+@media print {
+  .report-actions,
+  .shared-banner,
+  dialog {
+    display: none !important;
+  }
+
+  html[data-print="short"] #method {
+    display: none !important;
+  }
+
+  #method {
+    break-before: page;
+  }
+
+  .chart-scroll {
+    overflow: visible !important;
+  }
+
+  .chart-scroll svg {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100%;
+  }
+
+  .report__main > section {
+    break-inside: auto;
+  }
+}

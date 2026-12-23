@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api import auth, analyses
+from app.api import account, analyses, auth, shares
 from app.api.auth import GOOGLE_SCOPES, SENSITIVE_GOOGLE_SCOPES
 from app.auth.sessions import optional_user, sweep_expired
 from app.core import result_cache
@@ -47,7 +47,9 @@ app = FastAPI(title="FairLens", version=ENGINE_VERSION, lifespan=lifespan)
 # Include routers
 app.include_router(auth.router)
 app.include_router(auth.me_router)
+app.include_router(account.router)
 app.include_router(analyses.router)
+app.include_router(shares.router)
 
 
 def problem(request: Request, status: int, code: str, title: str, detail: str) -> JSONResponse:

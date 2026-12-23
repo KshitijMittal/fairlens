@@ -19,6 +19,30 @@ test("an explicit dark cookie is in the first byte of HTML", async ({ page, cont
   expect(await background(page)).toBe("rgb(9, 9, 11)");
 });
 
+test("the account control switches themes across a reload without a flash", async ({ page }) => {
+  await createRun(page, "pass");
+  await page.goto("/account");
+
+  const dark = page.getByRole("radio", { name: "Dark" });
+  await dark.check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await background(page)).toBe("rgb(9, 9, 11)");
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await background(page)).toBe("rgb(9, 9, 11)");
+  expect(await (await page.request.get("/account")).text()).toContain('data-theme="dark"');
+
+  await page.getByRole("radio", { name: "Light" }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  expect(await background(page)).toBe("rgb(250, 250, 250)");
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  await page.getByRole("radio", { name: "System" }).check();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", /.*/);
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 

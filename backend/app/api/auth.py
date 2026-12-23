@@ -195,7 +195,7 @@ def reset_confirm(request: Request, data: ResetConfirmRequest) -> dict:
 
 
 def _send_reset_email(email: str, token: str) -> None:
-    reset_url = f"{settings.APP_ORIGIN}/reset?token={token}"
+    reset_url = f"{settings.APP_ORIGIN}/reset/confirm?token={token}"
     text = (f"You requested a password reset. Visit {reset_url} to set a new password. "
             "The link expires in 30 minutes.")
     with httpx.Client(timeout=20.0) as client:

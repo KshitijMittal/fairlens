@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 2.0 (23 Dec: M4 repairs implemented locally; docs synced to `UI_UX.md` v3.4) |
-| **Status** | M1 and M2 complete and deployed; M3, M4 and the shell conversion complete locally; M5–M8 pending. `UI_UX.md` v3.4 is built (23 Dec 2026); §6.16 documents the repairs component and its Fail/Warn-only gating. Repairs unit, integration and Playwright specs pass locally; not yet deployed |
+| **Version** | 2.1 (23 Dec: M5 report, share, history and account implemented locally) |
+| **Status** | M1 and M2 complete and deployed; M3, M4, M5 and the shell conversion complete locally; M6–M8 pending. `UI_UX.md` v3.4 is built (23 Dec 2026); §6.16 documents the repairs component and its Fail/Warn-only gating. M5 adds print, share links, history and account management; its unit, integration and Playwright specs pass locally. Not yet deployed |
 | **Date** | 23 December 2026 |
 | **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.4, `docs/BACKEND_SCHEMA.md` v2.2 |
 | **Relationship to the TRD** | TRD §13.2 names the milestones. This document makes each one executable: files, commands, tests, and what to drop |
@@ -349,6 +349,8 @@ A revoked token 404s on the next request; history renders after the file is gone
 - `tests/integration/test_account_delete.py` — the API path leaves zero rows, not only the direct SQL path.
 
 **If it runs long:** the samples filter. Everything else here is on the never-cut list or is how the report travels.
+
+**Status: COMPLETE locally, not yet deployed.** Report actions offer a short print (method hidden) and a full print (method open, page break before it), a JSON download of the stored payload and a technical jump. Share links hash the token at rest, return the raw token only on creation, list only metadata and revoke by raw token or id; `/shared/[token]` reuses the report components read-only with no app bar, owner controls or repair downloads, and revoked or unknown tokens return 404. History lists user rows newest first with 20 per page, verdict, deciding checks, sample chip and filter, load more, retry and confirmed delete. Account stores the System/Light/Dark choice in the `theme` cookie, changes passwords for password accounts (revoking other sessions), and gates deletion on the typed phrase with single-query counts; deletion signs out and lands with confirmation. Reset emails now target `/reset/confirm`, an alias of the existing reset component. `web/e2e/share.spec.ts`, `print.spec.ts`, `history.spec.ts`, `account.spec.ts`, the extended `theme.spec.ts` and `tests/integration/test_account_delete.py` pass locally; the full local Playwright suite is green. Copying a share link after a reload is unavailable because the raw token is never returned again; the history empty state links to the landing rather than listing the samples inline.
 
 ---
 

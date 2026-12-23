@@ -81,6 +81,10 @@ class Repository:
             )
             return cur.fetchone()
 
+    def delete_user(self, user_id: uuid.UUID) -> None:
+        with self._pool.connection() as conn:
+            conn.execute(q.get_query("users_delete"), {"user_id": str(user_id)})
+
     # --- Sessions ---
 
     def create_session(
@@ -255,12 +259,14 @@ class Repository:
             return cur.fetchone()
 
     def list_analyses(
-        self, user_id: uuid.UUID, limit: int = 50, offset: int = 0
+        self, user_id: uuid.UUID, limit: int = 50, offset: int = 0,
+        include_samples: bool = True,
     ) -> list[dict]:
         with self._pool.connection() as conn:
             cur = conn.execute(
                 q.get_query("analyses_for_user"),
-                {"user_id": str(user_id), "limit": limit, "offset": offset},
+                {"user_id": str(user_id), "limit": limit, "offset": offset,
+                 "include_samples": include_samples},
             )
             return cur.fetchall()
 
@@ -406,6 +412,14 @@ class Repository:
                 {"token_hash": token_hash},
             )
             return cur.fetchone()
+
+    def list_shares_for_analysis(self, analysis_id: uuid.UUID) -> list[dict]:
+        with self._pool.connection() as conn:
+            cur = conn.execute(
+                q.get_query("shares_for_analysis"),
+                {"analysis_id": str(analysis_id)},
+            )
+            return cur.fetchall()
 
     def delete_share(self, token_hash: str) -> None:
         with self._pool.connection() as conn:

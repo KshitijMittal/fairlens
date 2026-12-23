@@ -53,8 +53,13 @@ function downloadUrl(id: string, row: RepairRow): string | null {
     : null;
 }
 
-export default function Repairs({ result }: { result: Analysis }) {
+export default function Repairs({ result, viewer = false, token }: {
+  result: Analysis;
+  viewer?: boolean;
+  token?: string;
+}) {
   const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -65,12 +70,16 @@ export default function Repairs({ result }: { result: Analysis }) {
 
   useEffect(() => {
     let live = true;
-    fetch(`/api/v1/analyses/${result.id}/repairs`, { cache: "no-store" })
+    const url = viewer
+      ? `/api/v1/shared/${token}/repairs`
+      : `/api/v1/analyses/${result.id}/repairs`;
+    fetch(url, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((body) => { if (live && body) setComparison(body); })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => { if (live) setLoaded(true); });
     return () => { live = false; };
-  }, [result.id]);
+  }, [result.id, viewer, token]);
 
   const toggle = (column: string) => {
     setSelected((current) =>
@@ -111,7 +120,7 @@ export default function Repairs({ result }: { result: Analysis }) {
         the same folds and seed as the report above, so the comparison is like for like.
       </p>
 
-      {!offered && (
+      {!viewer && !offered && (
         <p className="small muted" data-testid="repairs-not-offered">
           {result.verdict === "pass"
             ? "All five checks passed, so there is nothing to repair. Download the report if you need a record."
@@ -121,7 +130,13 @@ export default function Repairs({ result }: { result: Analysis }) {
         </p>
       )}
 
-      {offered && (
+      {viewer && loaded && !(comparison && comparison.strategies.length > 0) && (
+        <p className="small muted" data-testid="repairs-readonly-empty">
+          This dataset was not stored, so repairs can only be run by the person who uploaded it.
+        </p>
+      )}
+
+      {!viewer && offered && (
         <div className="repairs__controls">
           {!comparison && (
             <ul className="repairs__options small muted">
@@ -179,11 +194,11 @@ export default function Repairs({ result }: { result: Analysis }) {
         </div>
       )}
 
-      {error && (
+      {!viewer && error && (
         <p className="notice notice--mark" role="alert" data-testid="repair-error">{error}</p>
       )}
 
-      {offered && comparison && (
+      {(viewer || offered) && comparison && comparison.strategies.length > 0 && (
         <>
           <div style={{ overflowX: "auto" }}>
             <table data-testid="repair-table">
@@ -197,7 +212,7 @@ export default function Repairs({ result }: { result: Analysis }) {
                   <th scope="col" className="numeric">Equal-opportunity gap</th>
                   <th scope="col" className="numeric">Accuracy</th>
                   <th scope="col">Verdict after</th>
-                  <th scope="col">File</th>
+                  {!viewer && <th scope="col">File</th>}
                 </tr>
               </thead>
               <tbody>
@@ -229,16 +244,18 @@ export default function Repairs({ result }: { result: Analysis }) {
                           <span aria-hidden="true">{state.glyph}</span> {state.word}
                         </span>
                       </td>
-                      <td>
-                        {token ? (
-                          <a href={token} download>Download CSV</a>
-                        ) : (
-                          <span className="small muted">Run again for the file</span>
-                        )}
-                      </td>
+                      {!viewer && (
+                        <td>
+                          {token ? (
+                            <a href={token} download>Download CSV</a>
+                          ) : (
+                            <span className="small muted">Run again for the file</span>
+                          )}
+                        </td>
+                      )}
                     </tr>,
                     <tr key={`${row.strategy}-summary`} className="repairs__summary">
-                      <td colSpan={8} className="small muted">{row.summary}</td>
+                      <td colSpan={viewer ? 7 : 8} className="small muted">{row.summary}</td>
                     </tr>,
                   ];
                 })}

@@ -1,0 +1,70 @@
+import { expect, test } from "@playwright/test";
+
+function email(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+}
+
+test("account shows counts and requires the exact phrase before deleting", async ({ page }) => {
+  const address = email("delete");
+  const password = "Correct-horse-1";
+  expect((await page.request.post("/api/v1/auth/signup", {
+    data: { email: address, password },
+  })).ok()).toBeTruthy();
+  expect((await page.request.post("/api/v1/dev/sample/scholarship")).ok()).toBeTruthy();
+  const runRes = await page.request.post("/api/v1/dev/sample/loan_approvals");
+  expect(runRes.ok()).toBeTruthy();
+  const run = await runRes.json();
+  expect((await page.request.post(`/api/v1/analyses/${run.id}/shares`)).ok()).toBeTruthy();
+
+  await page.goto("/account");
+  await expect(page.getByTestId("signin-method")).toHaveText("Email and password");
+  await expect(page.getByLabel("Appearance")).toBeVisible();
+  const counts = page.getByTestId("delete-counts");
+  await expect(counts).toContainText("2 analyses");
+  await expect(counts).toContainText("1 share link");
+  await expect(counts).toContainText("0 chat messages");
+
+  const input = page.getByLabel(/Type delete my account to confirm/i);
+  const button = page.getByRole("button", { name: "Delete everything" });
+  await expect(button).toBeDisabled();
+  await input.fill("delete my account!");
+  await expect(button).toBeDisabled();
+  await input.fill("  Delete My Account  ");
+  await expect(button).toBeEnabled();
+  await button.click();
+
+  await page.waitForURL(/\/\?account=deleted/);
+  await expect(page.getByTestId("account-deleted")).toContainText("Your account and its data are gone");
+  await expect(page.locator(".appbar").getByRole("button", { name: "Analyse a file" })).toBeVisible();
+  expect((await page.request.get("/api/v1/me")).status()).toBe(401);
+});
+
+test("password change keeps this session and signs out other sessions", async ({ page, browser }) => {
+  const address = email("password");
+  const password = "Correct-horse-1";
+  expect((await page.request.post("/api/v1/auth/signup", {
+    data: { email: address, password },
+  })).ok()).toBeTruthy();
+
+  const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  expect((await other.request.post("/api/v1/auth/login", {
+    data: { email: address, password },
+  })).ok()).toBeTruthy();
+  expect((await other.request.get("/api/v1/me")).ok()).toBeTruthy();
+
+  await page.goto("/account");
+  await page.getByLabel("Current password").fill(password);
+  await page.getByLabel("New password").fill("Another-horse-1");
+  await page.getByRole("button", { name: "Change password" }).click();
+  await expect(page.locator(".notice--success")).toContainText("Other sessions have been signed out");
+  expect((await page.request.get("/api/v1/me")).ok()).toBeTruthy();
+  expect((await other.request.get("/api/v1/me")).status()).toBe(401);
+  expect((await other.request.post("/api/v1/auth/login", {
+    data: { email: address, password },
+  })).status()).toBe(401);
+  expect((await other.request.post("/api/v1/auth/login", {
+    data: { email: address, password: "Another-horse-1" },
+  })).ok()).toBeTruthy();
+  await otherContext.close();
+});

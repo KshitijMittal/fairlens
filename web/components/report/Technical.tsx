@@ -47,7 +47,10 @@ function GroupTable({ caption, rows }: { caption: string; rows: GroupRow[] }) {
   );
 }
 
-export default function Technical({ result }: { result: Analysis }) {
+export default function Technical({ result, downloadHref }: {
+  result: Analysis;
+  downloadHref?: string;
+}) {
   const card = result.model_card;
   const influence = result.influence;
   return (
@@ -231,7 +234,8 @@ export default function Technical({ result }: { result: Analysis }) {
             : "No sampling: the whole file was analysed."}
         </p>
 
-        <a href={`/api/v1/analyses/${result.id}`} download={`fairlens-${result.id}.json`}
+        <a href={downloadHref ?? `/api/v1/analyses/${result.id}`}
+          download={`fairlens-${result.id}.json`}
           style={{ display: "inline-block", marginTop: 32 }}>
           Download JSON
         </a>

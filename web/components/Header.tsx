@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/AuthProvider";
 
 export default function Header() {
   const { user, loading, openAuth, refresh } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
+  // A share link is a standalone document: no app navigation at all.
+  if (pathname?.startsWith("/shared/")) return null;
 
   return (
     <header className="appbar">
@@ -19,6 +22,8 @@ export default function Header() {
           <div className="appbar__tail">
             {user ? (
               <>
+                <Link href="/history" className="btn btn--ghost">History</Link>
+                <Link href="/account" className="btn btn--ghost">Account</Link>
                 <span className="appbar__user">{user.display_name || user.email}</span>
                 <button
                   onClick={async () => {
