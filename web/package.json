@@ -5,7 +5,10 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "next start -p 3000"
+    "start": "next start -p 3000",
+    "gen:api": "openapi-typescript ../backend/openapi.json -o lib/api-types.ts",
+    "check:api": "npm run gen:api && git -C .. diff --exit-code -- web/lib/api-types.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "next": "14.2.6",
@@ -13,9 +16,11 @@
     "react-dom": "^18"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.64.1",
     "@types/node": "^20",
     "@types/react": "^18",
+    "openapi-typescript": "^7.13.0",
     "typescript": "^5"
   }
 }
