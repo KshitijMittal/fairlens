@@ -19,6 +19,9 @@ def _make_pool() -> ConnectionPool:
         min_size=1,
         max_size=4,
         kwargs={"autocommit": True, "row_factory": dict_row},
+        # Neon closes idle SSL connections; check before reuse instead of
+        # failing the request with "SSL connection has been closed unexpectedly".
+        check=ConnectionPool.check_connection,
         open=False,
     )
 
