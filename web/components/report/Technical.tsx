@@ -94,6 +94,116 @@ export default function Technical({ result, downloadHref }: {
           </table>
         </div>
 
+        {result.stress && (
+          <>
+            <Heading>Verdict stress test</Heading>
+            <div data-testid="technical-stress">
+              <p style={{ margin: 0, maxWidth: "68ch" }}>{result.stress.stability.sentence}</p>
+              <p style={{ ...CELL, color: "var(--ink-muted)", marginTop: 8 }}>
+                Resample verdicts:{" "}
+                {(["fail", "warn", "inconclusive", "pass"] as const)
+                  .map((state) => `${STATE[state].word} ${result.stress!.stability.counts[state]}`)
+                  .join(" · ")}
+              </p>
+              {result.stress.closest_check && (
+                <p style={{ margin: "8px 0 0" }}>{result.stress.closest_check.sentence}</p>
+              )}
+              <div style={{ overflowX: "auto", marginTop: 16 }}>
+                <table>
+                  <caption>Threshold margins by check</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Check</th>
+                      <th scope="col">State</th>
+                      <th scope="col" className="numeric">Distance</th>
+                      <th scope="col">Next line</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.stress.margins.map((margin) => (
+                      <tr key={margin.code}>
+                        <th scope="row" style={{ ...CELL, textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>
+                          {margin.code} {margin.name}
+                        </th>
+                        <td style={{ ...CELL, color: `var(--${margin.state})` }}>
+                          {STATE[margin.state].word}
+                        </td>
+                        <td className="numeric">
+                          {margin.kind === "rows"
+                            ? `${margin.distance} rows`
+                            : fixed(margin.distance)}
+                        </td>
+                        <td style={{ ...CELL, color: `var(--${margin.next_state})` }}>
+                          {STATE[margin.next_state].word}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p style={{ margin: "16px 0 0" }}>{result.stress.flip_distance.C1.sentence}</p>
+              <p style={{ margin: "8px 0 0" }}>{result.stress.flip_distance.C5.sentence}</p>
+              <p style={{ ...CELL, color: "var(--ink-muted)", marginTop: 8 }}>
+                {result.stress.assumption} {result.stress.method}
+              </p>
+            </div>
+          </>
+        )}
+
+        {result.definition_sensitivity && (
+          <>
+            <Heading>Definition sensitivity</Heading>
+            <div data-testid="technical-sensitivity">
+              <p style={{ margin: 0, maxWidth: "68ch" }}>
+                {result.definition_sensitivity.sentence}
+              </p>
+              {result.definition_sensitivity.variants.length > 0 && (
+                <div style={{ overflowX: "auto", marginTop: 16 }}>
+                  <table>
+                    <caption>Alternative definitions tested</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Alternative</th>
+                        <th scope="col">Verdict</th>
+                        <th scope="col">Changed checks</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.definition_sensitivity.variants.map((variant) => (
+                        <tr key={`${variant.kind}-${variant.label}`}>
+                          <th scope="row" style={{ ...CELL, textTransform: "none", letterSpacing: 0, fontWeight: 400 }}>
+                            {variant.label}
+                            <br />
+                            <span style={{ color: "var(--ink-muted)" }}>{variant.description}</span>
+                          </th>
+                          <td style={{ ...CELL, color: `var(--${variant.verdict})` }}>
+                            {STATE[variant.verdict].word}
+                          </td>
+                          <td style={CELL}>
+                            {variant.changed_checks.length > 0
+                              ? variant.changed_checks.map((row) =>
+                                  `${row.code} ${STATE[row.from].word}→${STATE[row.to].word}`).join(", ")
+                              : "None"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {result.definition_sensitivity.variants.map((variant) => (
+                <p key={`${variant.kind}-${variant.label}-sentence`}
+                  style={{ margin: "8px 0 0", maxWidth: "68ch" }}>
+                  {variant.sentence}
+                </p>
+              ))}
+              <p style={{ ...CELL, color: "var(--ink-muted)", marginTop: 8 }}>
+                {result.definition_sensitivity.note}
+              </p>
+            </div>
+          </>
+        )}
+
         <Heading>Per-group table</Heading>
         <GroupTable caption="Recorded decisions" rows={result.groups.historical} />
         <div style={{ height: 16 }} />

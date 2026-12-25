@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 
-import { type Analysis, type Check, type GroupRow, STATE, displayGroup, fixed, interval,
-  thresholdText } from "./types";
+import { type Analysis, type Check, type DefinitionSensitivity, type GroupRow, type Stress, STATE,
+  displayGroup, fixed, interval, thresholdText } from "./types";
 import Chat from "./Chat";
 import Repairs from "./Repairs";
 import ReportActions from "./ReportActions";
@@ -87,7 +87,23 @@ function Verdict({ result }: { result: Analysis }) {
         </p>
       )}
       <Kpi result={result} />
+      {result.stress && <StressSummary stress={result.stress} />}
     </section>
+  );
+}
+
+function StressSummary({ stress }: { stress: Stress }) {
+  const c1 = stress.flip_distance.C1;
+  const c5 = stress.flip_distance.C5;
+  return (
+    <div className="insight" data-testid="stress-summary">
+      <p className="label">Verdict stability</p>
+      <p>{stress.stability.sentence}</p>
+      {stress.closest_check && <p>{stress.closest_check.sentence}</p>}
+      {c1.sentence && <p>{c1.sentence}</p>}
+      {c5.sentence && <p>{c5.sentence}</p>}
+      <p className="small muted">{stress.guardrail}</p>
+    </div>
   );
 }
 
@@ -331,6 +347,30 @@ function Meaning({ result }: { result: Analysis }) {
           </p>
         ))}
       </div>
+      {result.definition_sensitivity && (
+        <DefinitionSensitivityBlock sensitivity={result.definition_sensitivity} />
+      )}
+    </div>
+  );
+}
+
+function DefinitionSensitivityBlock({ sensitivity }: { sensitivity: DefinitionSensitivity }) {
+  return (
+    <div className="insight" data-testid="definition-sensitivity">
+      <p className="label">Definition sensitivity</p>
+      {sensitivity.callout && <p className="meaning__lead">{sensitivity.callout}</p>}
+      <p>{sensitivity.sentence}</p>
+      {sensitivity.variants.length > 0 && (
+        <ul className="insight__variants">
+          {sensitivity.variants.map((variant) => (
+            <li key={`${variant.kind}-${variant.label}`}>
+              <p>{variant.sentence}</p>
+              <p className="small muted">{variant.description}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="small muted">{sensitivity.note}</p>
     </div>
   );
 }

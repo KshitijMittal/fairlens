@@ -24,6 +24,86 @@ export interface GroupRow {
   accuracy: number | null;
 }
 
+export interface StressMargin {
+  code: string;
+  name: string;
+  value: number | null;
+  state: VerdictState;
+  next_state: VerdictState;
+  distance: number;
+  threshold: number;
+  kind: "metric" | "rows";
+  sentence: string;
+}
+
+export interface Stress {
+  method: string;
+  guardrail: string;
+  assumption: string;
+  stability: {
+    resamples: number;
+    same_verdict: number;
+    same_verdict_rate: number;
+    counts: Record<VerdictState, number>;
+    sentence: string;
+  };
+  margins: StressMargin[];
+  closest_check: StressMargin | null;
+  flip_distance: {
+    C1: {
+      state: VerdictState;
+      positive_value: string;
+      targets: {
+        state: VerdictState;
+        threshold: number;
+        add_positive_rows: number;
+        by_group: {
+          group: string;
+          add_positive_rows: number;
+          selection_rate: number;
+          target_rate: number;
+        }[];
+      }[];
+      sentence: string;
+    };
+    C5: {
+      state: VerdictState;
+      target_state: string;
+      min_group_rows: number;
+      add_rows: number;
+      by_group: { group: string; have: number; need_rows: number }[];
+      interval_half_width: number;
+      interval_ok: boolean;
+      sentence: string;
+    };
+  };
+}
+
+export interface SensitivityVariant {
+  kind: string;
+  label: string;
+  description: string;
+  definition: Record<string, string | number>;
+  verdict: VerdictState;
+  same_verdict: boolean;
+  states: Record<string, VerdictState>;
+  changed_checks: { code: string; from: VerdictState; to: VerdictState }[];
+  sentence: string;
+}
+
+export interface DefinitionSensitivity {
+  status: "tested" | "no_variants" | "skipped";
+  reason: string | null;
+  note: string;
+  callout: string | null;
+  tested: number;
+  holds: boolean | null;
+  changed_verdicts: number;
+  changed_states: number;
+  sentence: string;
+  variants: SensitivityVariant[];
+}
+
 export interface Analysis {
   id: string;
   created_at: string;
@@ -79,6 +159,8 @@ export interface Analysis {
   sampling: Record<string, unknown> | null;
   thresholds: Record<string, Record<string, number>>;
   narrative: { kind: string; body: string; provider: string | null };
+  stress?: Stress | null;
+  definition_sensitivity?: DefinitionSensitivity | null;
   privacy_line?: string;
   disclaimer?: string;
 }
