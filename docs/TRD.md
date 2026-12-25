@@ -220,6 +220,8 @@ Budget is **55 seconds** wall clock, chosen to expire before any proxy in the ch
 
 Deficiencies are non-fatal by design: a slow SHAP run marks the technical view's influence section unavailable (F3-AC5) rather than failing the analysis, and a failed LLM call falls through to the template (F4-AC4).
 
+Verdict stress and definition sensitivity run inside the measure/analyse work before the raw frame is released, using the same seed and folds. They are deterministic and bounded so they do not change the 55 s wall-clock budget: stress reuses the 1,000 bootstrap draws in memory, and definition sensitivity runs at most two in-memory variants, skipped deterministically above 20,000 analysed rows (one 50,000-row engine pass measured ~12 s locally, so two extra variants would threaten F3-AC6). A failed variant is caught, logged, and omitted; the primary verdict is unchanged.
+
 ### 6.2 Determinism
 
 Same file plus same confirmations must produce byte-identical numbers (F3-AC1). The mechanism:
@@ -282,7 +284,23 @@ Three strategies, all evaluated under the **same fold assignment and seed** as t
 | Resample | Duplicate or drop rows to reach the expected cell counts under independence; hard cap at 3× the input rows | Same columns, different row count |
 | Drop and re-check | Remove the sensitive column plus user-selected flagged correlates, then retrain | Fewer columns |
 
-Every strategy is regenerated on demand from the re-uploaded file, never stored. Because the pipeline is deterministic, regenerating for a download produces the same bytes that were measured — which is what makes F6-AC7 (same hash twice) true rather than hopeful.
+Every strategy is regenerated on demand from the re-uploaded file, never stored. Because the pipeline is deterministic, regenerating for a download produces the same bytes that were measured - which is what makes F6-AC7 (same hash twice) true rather than hopeful.
+
+### 6.7 Stress tests (F13)
+
+Both blocks are computed once during the primary run and stored inside `analyses.result` (jsonb). No migration is needed, repaired child payloads set both to `null`, and pre-F13 stored analyses simply omit them.
+
+| Block | Implementation | Notes |
+|---|---|---|
+| Verdict stability | 1,000 bootstrap resamples drawn with the same `default_rng(seed)` and row indices as the C1 interval bootstrap | Per resample, recompute group counts, historical/model positive rates, parity ratios, amplification and TPR gap; re-apply C1-C5 thresholds and the 30-row / C5 100-row rules. C5 interval-width rules are held at their primary values and stated in `stress.method`; that is the one deliberate assumption |
+| Threshold margins | Per check, absolute distance from the reported value to the nearest threshold line of its current state | Metric margins are rounded to 3 decimals; C5 can instead report a `kind: "rows"` shortfall to 100 rows when its interval already meets 0.05. `closest_check` is chosen only among metric margins so units are never mixed; C5 `group_too_small` has no numeric margin |
+| Add-only flip distance | C1: for each lower-rate group, minimal integer `k` solving `(p+k)/(n+k) >= ratio_threshold * max_rate`, computed as `ceil((target_rate*n - p)/(1 - target_rate) - 1e-9)`; report fail-to-Warn and fail-to-Pass targets (or Warn-to-Pass) and per-group rows | Highest-rate groups stay unchanged, so `max_rate` is invariant. C2-C4 have proximity only, no row counts. C5 reports exact per-group shortfall to 100 rows plus the half-width condition |
+| Definition variants | At most two, deterministic order: alternative positive labels on multi-value outcomes (excluding the primary positive, most frequent first, lexicographic tie-break), then 20-year age bands if primary age banding is applied and the cap is not reached | Alternative labels only exist when the outcome has more than two distinct values; bundled samples are binary. `AGE_BAND_WIDTH` defaults to 10; the variant passes a wider width |
+| Variant execution | Re-entrant `engine.run(..., frame=base_frame, seed_override=parent_seed, with_influence=False, with_stress=False, with_sensitivity=False, age_band_width=...)`; engine copies its frame before mutating it | Same seed means the same folds; no SHAP or recursive stress work; raw rows stay in memory and are never serialised. `definition_sensitivity` stores only labels, definitions, verdicts, changed checks and server copy |
+| Skip / fallback | No variants -> `status: "no_variants"`; analysed rows over `SENSITIVITY_MAX_ROWS` (20,000) -> `status: "skipped", reason: "file_too_large"`; every variant fails -> `status: "skipped", reason: "unavailable"` | Row-count rule, never wall-clock, so stored and fresh payloads stay identical. The skip note is server-authored |
+| Repairs | `repairs._run` calls `engine.run(..., with_stress=False, with_sensitivity=False)` | A repair's job is comparison; stress on a repaired dataset would add cost and confuse the parent/child report |
+
+Copy for every stress and sensitivity sentence lives in `backend/app/core/report_text.py` (`STRESS_METHOD`, `STRESS_GUARDRAIL`, `STRESS_ASSUMPTION`, `SENSITIVITY_NOTE`, `SENSITIVITY_CALLOUT`, `SENSITIVITY_SKIPPED`, plus the sentence helpers). The client renders them verbatim, preserving F4-AC6.
 
 ---
 

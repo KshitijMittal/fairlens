@@ -524,6 +524,18 @@ Same ground, no dark panel, no monospace prose. Order: methodology note, metric 
 | Complete | Table: Option, What changed, Model parity, Amplification, Equal-opportunity gap, Accuracy (before), Verdict after, File. A Recommended badge where earned, the server notice when nothing is recommended, and a CSV download per strategy (token kept 30 minutes) |
 | Copy | All figures and sentences come from the payload; the client computes none |
 
+### 6.17 Stress tests
+
+| Element | Specification |
+|---|---|
+| Verdict stability (summary) | An `insight` block inside the verdict panel: label "Verdict stability"; the stability sentence, the closest-line sentence, the C1 add-only flip sentence when present, the C5 row sentence, and the guardrail in `small` `ink-muted`. `data-testid="stress-summary"` |
+| Definition sensitivity (summary) | An `insight` block at the end of "What this means": label "Definition sensitivity"; the callout as `meaning__lead` only when a verdict changes; the server sentence; one item per tested variant with its sentence and `small` description; the note in `small` `ink-muted`. `data-testid="definition-sensitivity"` |
+| Technical view | New headings before the per-group table: "Verdict stress test" (`data-testid="technical-stress"`) with stability sentence, resample counts line, closest line, threshold-margins table (check, state, distance, next line), C1 and C5 flip sentences, assumption and method; "Definition sensitivity" (`data-testid="technical-sensitivity"`) with sentence, variants table (alternative, verdict, changed checks) and one server sentence per variant when variants exist, and note. Read-only; no controls |
+| Traceability | Every summary stress/sensitivity sentence appears verbatim in the technical view and JSON payload (`F13-AC7`). Technical numbers use the same server-rounded values as the payload; no client arithmetic |
+| Print, share and JSON | Both summary blocks print in short and full modes (inside verdict/meaning); full print opens the technical tables. Shared pages render the same components from the stored payload. JSON download is the stored payload including both keys |
+| Legacy and repair payloads | `stress` and `definition_sensitivity` are optional; old stored analyses omit them and repaired reports carry `null`. Blocks are simply absent, never filled with placeholder numbers |
+| Accessibility | Blocks use normal text and table markup (`caption`, `th scope="col"`/`scope="row"`), so screen readers get the same sentences and rows as sighted users; colour is not added as a new signal |
+
 ---
 
 ## 7. The copy (verbatim)
@@ -638,6 +650,30 @@ Every screen and every print:
 | Samples body | Run one to see the full report without uploading anything. |
 | Sample action | Run the analysis |
 | Footer | Privacy line (§7.5) · GitHub · disclaimer |
+
+---
+
+### 7.8 Stress-test copy (server-authored)
+
+Verbatim source: `backend/app/core/report_text.py`. These strings and sentence patterns are not client copy.
+
+| Piece | String / pattern |
+|---|---|
+| Method | Bootstrap from the analysed rows; each resample re-applies thresholds and group-size rules. Interval-width rules are not re-estimated inside each resample. |
+| Guardrail | A stress check describes how stable the verdict is. It is not guidance for editing records. |
+| Assumption | Add-only: records with the positive outcome are added to lower-rate groups; remaining groups are unchanged. |
+| Stability | `{percent}% of resamples give the same verdict: {State}.` |
+| Margin | `Check {code} ({name}) is {distance:.3f} from the {State} line.` For C5 row shortfalls: `Check C5 (Sample adequacy) needs {rows:,} more rows to reach Pass.` |
+| Closest line | `The closest line is {code} ({name}): {distance:.3f} from {State}.` |
+| C1 flip | `At least {rows:,} more records with the positive outcome "{positive}" ({group} +{n}, ...) would move C1 to {State}.` Pass: `The recorded-outcome check already passes; adding favorable records cannot move it further.` Inconclusive: `The recorded-outcome check could not be judged, so there is no threshold margin.` No target: `Adding favorable records would not move the recorded-outcome check across a line.` |
+| C5 rows | Pass: `The sample-adequacy check already passes; adding rows cannot move it further.` Shortfalls: `At least {total:,} more rows would bring every group to 100: {group} +{n} (has {have}), .... C5 also needs the interval half-width at or below 0.05 before it can pass.` No shortfall: `Every group already has at least 100 rows; C5 needs the interval half-width to narrow to 0.05, which takes more rows.` |
+| Sensitivity note | Alternative definitions are hypothetical re-analyses of your data under the same seed and thresholds. They do not change your primary verdict. |
+| Sensitivity callout | Your verdict depends on how the question is defined. |
+| Sensitivity summary | Holds: `The verdict holds under all {n} alternative definition(s) tested.` (or `, though at least one check state changed.`). Changes: `The verdict changes under the alternative definition tested.` / `The verdict changes under all {n} alternative definitions tested.` / `The verdict changes under {k} of the {n} alternative definitions tested.` |
+| Variant | `{label}: {State}, the same as the primary verdict.` plus `Changed checks: C1 Fail -> Warn; ....` when states changed; otherwise `{label}: {State} (primary: {PrimaryState}).` plus changed checks when any. Labels: `20-year age bands` or `Positive outcome "{alternative}"`. |
+| No variants | No plausible alternative definition was available for this dataset. |
+| Large file skip | This file is too large for the alternative-definition check, which was skipped to keep the run fast. |
+| Unavailable skip | The alternative-definition check could not be completed; the primary verdict is unaffected. |
 
 ---
 
@@ -834,6 +870,7 @@ R1–R4 landed on 18 Nov 2026. These are the places the code is deliberately sim
 
 | Version | Date | Change |
 |---|---|---|
+| 3.5 | 24 Dec 2026 | **Stress tests documented (§6.17, §7.8)**: verdict stability, closest-line margins, add-only flip distances, and definition-sensitivity summary and technical blocks; all copy server-authored |
 | 3.4 | 23 Dec 2026 | **Repairs documented as built (§6.16)**: shown only for Fail and Warn; Pass and Inconclusive get one line instead of controls |
 | 3.3 | 19 Nov 2026 | **The dropzone is the hero**: the upload section and its scroll-to button are gone, the app bar keeps one action, and the landing preview is removed because the sample cards already say what a run produces. Signed out, the same dropzone opens the dialog. API detail objects render as their sentence instead of [object Object]. 17 specs green |
 | 2.2 | 16 Nov 2026 | Editorial direction; report components; shell tokens; html-level theme |
@@ -841,4 +878,4 @@ R1–R4 landed on 18 Nov 2026. These are the places the code is deliberately sim
 | **3.1** | **18 Nov 2026** | **R1–R4 built: Geist self-hosted, new landing and report order, KPI strip, aside, mapping panel, stepper, auth column; 13 specs green. §13.4 records the six places the code is simpler** |
 | **3.2** | **18 Nov 2026** | **Landing cut from six sections to four; hero preview now the loan run; sign-in is one native dialog opened from the app bar, hero and upload prompt; reset gets a drawn tick/cross with the address and “Change email”; press, lift, dialog and draw motion added; docs and specs updated. 16 specs green** |
 
-*End of UI/UX v3.4.*
+*End of UI/UX v3.5.*

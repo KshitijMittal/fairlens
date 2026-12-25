@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Version** | 2.1 (23 Dec: M5 report, share, history and account implemented locally) |
-| **Status** | M1 and M2 complete and deployed; M3, M4, M5, M6, M7, M8 and the shell conversion complete locally. Not yet deployed. `UI_UX.md` v3.4 is built (23 Dec 2026); §6.16 documents the repairs component and its Fail/Warn-only gating. M5 adds print, share links, history and account management; its unit, integration and Playwright specs pass locally. Not yet deployed |
-| **Date** | 23 December 2026 |
-| **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.4, `docs/BACKEND_SCHEMA.md` v2.2 |
+| **Version** | 2.2 (24 Dec: M9 verdict stress and M10 definition sensitivity implemented locally) |
+| **Status** | M1 and M2 complete and deployed; M3-M10 and the shell conversion complete locally. Not yet deployed. `UI_UX.md` v3.5 is built (24 Dec 2026); §6.16 documents repairs, §6.17 and §7.8 document the stress blocks. M9/M10 add verdict stability, threshold margins, add-only flip distances and definition sensitivity; unit, integration and Playwright specs pass locally. Not yet deployed |
+| **Date** | 24 December 2026 |
+| **Baseline** | `docs/PRD.md` v2.3 (incl. F13), `docs/TRD.md` v2.4 (incl. §6.7), `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.5, `docs/BACKEND_SCHEMA.md` v2.3 |
 | **Relationship to the TRD** | TRD §13.2 names the milestones. This document makes each one executable: files, commands, tests, and what to drop |
 
 ---
@@ -444,6 +444,52 @@ curl.exe -s https://<app>/v1/health
 
 ---
 
+### M9 - Verdict stress test
+
+**Goal.** Show how stable the verdict is and how many add-only positive records move the historical check.
+
+| Builds | Detail |
+|---|---|
+| Stability | 1,000 bootstrap resamples using the same seed and indices as the C1 interval bootstrap; per-resample C1-C5 states and overall verdict counts (F13) |
+| Margins | Per-check distance to the nearest threshold line, C5 row shortfall when the interval already qualifies, and the closest numeric line |
+| Flip distance | Exact add-only C1 rows per group to Warn and Pass; exact C5 rows to 100 per group; C2-C4 proximity only |
+| Copy | Method, guardrail, assumption and sentence builders in `backend/app/core/report_text.py` |
+
+**Tests added**
+
+- `tests/test_stress.py` - counts and rates, margins cover checks and closest is minimal, C1 minimal row math verified against recomputed ratios, C5 exact shortfall, determinism.
+
+**If it runs long:** render only what the payload already has; do not drop margins or flip distance, which are the feature.
+
+**Status: COMPLETE locally.**
+
+---
+
+### M10 - Definition stress test
+
+**Goal.** Show whether the verdict survives plausible definition changes, without retaining rows.
+
+| Builds | Detail |
+|---|---|
+| Variants | Up to two deterministic variants: alternative positive labels on multi-value outcomes (most frequent first, lexicographic tie-break), then 20-year bands when primary age banding applies |
+| Execution | Engine re-entered on `frame.copy()` with parent seed/folds, no SHAP/stress/sensitivity; variant states/verdict compared with primary |
+| Guards | Deterministic skip above 20,000 analysed rows (`file_too_large`), `no_variants`, and per-variant failure fallback (`unavailable`); repairs disable both stress blocks |
+| UI and payload | Summary blocks and technical tables on both report and share link; included in print and JSON export; optional fields so old stored analyses still render |
+
+**Tests added**
+
+- `tests/test_definition_sensitivity.py` - no-variant binary outcome, wider age bands under age banding, synthetic multi-value outcome tests two alternatives deterministically, large-file skip, disabled flags.
+- `tests/test_repairs.py` - repaired child payloads carry `stress: null` and `definition_sensitivity: null`.
+- `tests/test_payload_contract.py` - stress and sensitivity fields identical across LF/CRLF line endings.
+- `web/e2e/traceability.spec.ts` - stress and sensitivity summary sentences appear in the technical view and payload; wider age-band variant renders in both.
+- `tests/test_no_row_data.py` - new fields leak no arbitrary cell value.
+
+**If it runs long:** the wider-age-band variant is the first to drop; keep alternative positive labels and the skip note.
+
+**Status: COMPLETE locally.**
+
+---
+
 ## 5. v1 disposition
 
 The old app is deleted, not amended (PRD header, IP2). Every row is a deletion; the reason is what the replacement is.
@@ -526,6 +572,7 @@ Each feature's criteria are asserted in the file named against it; a criterion w
 | F10 narrative and chat | M6 | `tests/test_llm_guard.py`, `tests/test_chat_scope.py`, `tests/integration/test_llm_cache.py`, `web/e2e/narrative.spec.ts` |
 | F11 bundled samples | M0, M7 | `tests/test_golden_scholarship.py`, `tests/test_golden_samples.py` |
 | F12 abuse protection | M8 | `tests/integration/test_rate_limit.py`, `tests/test_upload_guard.py` |
+| F13 stress tests | M9, M10 | `tests/test_stress.py`, `tests/test_definition_sensitivity.py`, `tests/test_no_row_data.py`, `web/e2e/traceability.spec.ts` |
 
 ### 6.3 The three tests that protect the documents
 

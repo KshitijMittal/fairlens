@@ -268,6 +268,8 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
 - Compute C1–C5, the per-group table (`n`, selection rate, TPR, FPR, accuracy), and the bootstrap intervals.
 - Compute feature influence for the technical view: mean absolute SHAP value per feature on a sample of at most 500 rows; if SHAP fails, continue and mark the section unavailable.
 - Compute the association between the sensitive column and every other column (Cramér's V for categorical, absolute point-biserial for numeric) and flag the top three as likely proxies for F6.
+- Compute the verdict stress test during the initial run: bootstrap verdict stability over the same resamples, threshold margins for every judgeable check, and add-only row flip distances for C1 and C5 (F13).
+- Compute definition sensitivity during the initial run, before the raw rows are discarded: re-run in-memory variants under the parent seed and folds (F13).
 - One request, one response. A result is immutable once stored.
 - Cache the AI narrative against a hash of the result so re-opening costs no model call.
 
@@ -291,6 +293,8 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
 - The five checks as a list: name, state, the number, the threshold, and one plain sentence of what it means.
 - One chart: selection rate by group, historical vs model side by side, with the least-advantaged group called out.
 - "Who is affected" in sentences naming the actual groups and the actual gap, with the interval.
+- Verdict stability, the closest threshold line, and the add-only flip distances in plain sentences, with the stress guardrail (F13).
+- Definition sensitivity: whether the verdict holds under plausible alternative definitions, and a callout when it does not (F13).
 - The AI narrative (F10) if available; otherwise the deterministic template, clearly labelled as such.
 - Actions: run repairs, download report (print), download JSON, create share link.
 - Never show a metric name without a plain-English gloss within the same block.
@@ -311,7 +315,7 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
 
 **Requirements**
 - Read-only. No controls, no toggles, no re-run. (A control here turns the product into two apps.)
-- Contents: the metric table with thresholds and intervals; the per-group table; feature influence chart and list; the model card; the encoding decisions; the association/proxy table; the sampling record; the raw JSON export.
+- Contents: the metric table with thresholds and intervals; the stress-test tables (resample verdict counts, per-check margins, flip-distance detail) and full definition-sensitivity variant table; the per-group table; feature influence chart and list; the model card; the encoding decisions; the association/proxy table; the sampling record; the raw JSON export.
 - Model card: algorithm, hyperparameters, fold count, out-of-fold accuracy/precision/recall, positive label, row counts, engine version, date.
 - State the known limitation plainly: the model is a **stand-in** for whatever the user will actually train, and its purpose is to measure what the data teaches, not to be shipped.
 - Available on the share link as well, collapsed by default.
@@ -481,6 +485,33 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
 
 ---
 
+### F13 - Stress tests: verdict and definition
+
+**Purpose.** Show how close the verdict is to the line, and whether a reasonable change in how the question was defined would change it - without storing rows or letting an AI write the numbers.
+
+**Requirements**
+- **Verdict stress test.** Re-evaluate all five checks and the overall verdict on the same bootstrap resamples used for the intervals: thresholds and group-size rules are re-applied; interval-width rules are held at their primary values and that assumption is stated. Report the share and counts of resamples matching the primary verdict.
+- Report each judgeable check's distance to its nearest threshold line, the closest line overall (numeric margins only; row shortfalls are kept in their own field so units are never mixed), and the closest check's sentence.
+- Report add-only flip distance for C1: the fewest records with the positive outcome, added to lower-rate groups, that would move C1 to Warn and to Pass. Groups' rates and denominators are updated together; remaining groups are unchanged.
+- Report add-only row shortfall for C5: rows needed to bring every group to 100, plus the note that the interval half-width must also be at or below 0.05. C2, C3 and C4 report proximity only, never row counts.
+- State the guardrail plainly: a stress check describes stability and is not guidance for editing records.
+- **Definition stress test.** Use plausible alternative definitions only: alternative positive labels on multi-value outcomes (at most two, most frequent first, deterministic tie-break) and wider age bands (20-year) when primary age banding is applied. Total cap is two variants; no threshold-profile variants.
+- Each variant re-runs the engine on an in-memory copy under the parent seed and folds. Record verdict, changed check states, and whether the verdict holds. A changed verdict shows the callout "Your verdict depends on how the question is defined."
+- Skip definition sensitivity with a server-authored note when there is no variant or the analysed frame exceeds 20,000 rows (protecting F3-AC6). Decisions must be deterministic, never wall-clock based.
+- Repairs skip both stress tests; repaired children have `stress: null` and `definition_sensitivity: null`.
+- Both tests appear in the summary, technical view, share link, print and JSON export, with every sentence authored by the server and no raw cell values added.
+
+**Acceptance criteria**
+- **F13-AC1** - Stability resample counts sum to the resample count; `same_verdict` equals the count for the primary verdict.
+- **F13-AC2** - C1 flip rows are minimal: one fewer record fails to reach the target ratio, and the reported total equals the per-group sum.
+- **F13-AC3** - C5 row shortfall is exact per group and states the interval half-width condition.
+- **F13-AC4** - Definition variants are deterministic for the same file and confirmations and use at most two variants.
+- **F13-AC5** - Same file plus same confirmations produces byte-identical stress and sensitivity fields across line endings and repeated runs.
+- **F13-AC6** - A file above the deterministic row cap returns `status: "skipped"` with reason `file_too_large` and leaves the primary verdict unchanged.
+- **F13-AC7** - Every summary stress or sensitivity sentence appears verbatim in the technical view and JSON payload.
+
+---
+
 ## 10. Data lifecycle and privacy
 
 | Data | Stored? | Where | Lifetime |
@@ -565,6 +596,7 @@ Every product decision traced to where it is enforced.
 | Pre-flight check, not post-hoc audit | Summary, F3, F6 |
 | Owner drives, engineer reviews | F4, F5 |
 | Five checks + CI + Inconclusive | 8.2–8.5, F3, F4 |
+| Verdict stress and definition sensitivity | F3, F5, F13 |
 | Guided confirmation, not auto-detect | F2 |
 | Three repairs, one comparison | F6 |
 | History + revocable share links | F7, F9 |

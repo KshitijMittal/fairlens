@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Version** | 2.2 (29 Oct: anonymous sample rule, repairs refresh scope, repairs read query) |
+| **Version** | 2.3 (24 Dec: F13 stress and definition-sensitivity fields inside `analyses.result`; no DDL change) |
 | **Status** | Decisions closed (8 of 8). Implementation Plan written. |
 | **Date** | 28 October 2026 |
 | **Baseline** | `docs/PRD.md` (v2.3 incl. §8.5 correction), `docs/TRD.md` (v2.4), `docs/APP_FLOW.md` (v2.3), `docs/UI_UX.md` (v3.3) |
@@ -91,6 +91,8 @@ Everything below either supports these or is neutral to them.
 No column anywhere holds a value from the uploaded file, a cell, a row, a repaired dataset, or a file's bytes. What is stored is: column **names**, counts, rates, intervals, thresholds, model metadata, and prose. A test asserts this by shape — any new `text`/`jsonb` column that could hold arbitrary user content must be on an approved list.
 
 `analyses.source_sha256` stores a fingerprint of the file, not the file. It exists so a repair can prove it is rebuilding the same dataset (App Flow A6).
+
+Category labels from the confirmed group and outcome columns are definition metadata, not row data, and are permitted (for example `confirmation.groups[].label`, `confirmation.outcome.positive_value`, and the alternative positive labels tested by `definition_sensitivity`). No value from any feature column is ever stored.
 
 ### 3.2 Metrics are immutable
 
@@ -773,6 +775,67 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
     "features": [ { "feature": "interview_score", "value": 0.4123 } ]
   },
 
+  "stress": {
+    "method": "Bootstrap from the analysed rows; each resample re-applies thresholds and group-size rules. Interval-width rules are not re-estimated inside each resample.",
+    "guardrail": "A stress check describes how stable the verdict is. It is not guidance for editing records.",
+    "assumption": "Add-only: records with the positive outcome are added to lower-rate groups; remaining groups are unchanged.",
+    "stability": {
+      "resamples": 1000,
+      "same_verdict": 1000,
+      "same_verdict_rate": 1.0,
+      "counts": { "fail": 1000, "warn": 0, "inconclusive": 0, "pass": 0 },
+      "sentence": "100% of resamples give the same verdict: Fail."
+    },
+    "margins": [
+      { "code": "C1", "name": "Historical disparity", "value": 0.66, "state": "fail",
+        "next_state": "warn", "distance": 0.14, "threshold": 0.8, "kind": "metric",
+        "sentence": "Check C1 (Historical disparity) is 0.140 from the Warn line." }
+    ],
+    "closest_check": {
+      "code": "C1", "name": "Historical disparity", "value": 0.66, "state": "fail",
+      "next_state": "warn", "distance": 0.14, "threshold": 0.8, "kind": "metric",
+      "sentence": "The closest line is C1 (Historical disparity): 0.140 from Warn."
+    },
+    "flip_distance": {
+      "C1": {
+        "state": "fail", "positive_value": "yes",
+        "targets": [
+          { "state": "warn", "threshold": 0.8, "add_positive_rows": 46,
+            "by_group": [ { "group": "female", "add_positive_rows": 46,
+                            "selection_rate": 0.41, "target_rate": 0.5 } ] }
+        ],
+        "sentence": "At least 46 more records with the positive outcome \"yes\" (female +46) would move C1 to Warn."
+      },
+      "C5": {
+        "state": "warn", "target_state": "pass", "min_group_rows": 100,
+        "add_rows": 0, "by_group": [ { "group": "female", "have": 318, "need_rows": 0 } ],
+        "interval_half_width": 0.064, "interval_ok": false,
+        "sentence": "Every group already has at least 100 rows; C5 needs the interval half-width to narrow to 0.05, which takes more rows."
+      }
+    }
+  },
+
+  "definition_sensitivity": {
+    "status": "tested",
+    "reason": null,
+    "note": "Alternative definitions are hypothetical re-analyses of your data under the same seed and thresholds. They do not change your primary verdict.",
+    "callout": null,
+    "tested": 1,
+    "holds": true,
+    "changed_verdicts": 0,
+    "changed_states": 1,
+    "sentence": "The verdict holds under all 1 alternative definition tested, though at least one check state changed.",
+    "variants": [
+      { "kind": "wider_age_bands", "label": "20-year age bands",
+        "description": "Group age_years into 20-year bands instead of 10-year bands.",
+        "definition": { "age_band_width": 20 },
+        "verdict": "fail", "same_verdict": true,
+        "states": { "C1": "fail", "C2": "fail", "C3": "warn", "C4": "fail", "C5": "inconclusive" },
+        "changed_checks": [ { "code": "C5", "from": "warn", "to": "inconclusive" } ],
+        "sentence": "20-year age bands: Fail, the same as the primary verdict. Changed checks: C5 Warn -> Inconclusive." }
+    ]
+  },
+
   "proxies": [
     { "column": "postcode",   "measure": "cramers_v",        "value": 0.41 },
     { "column": "job_title",  "measure": "cramers_v",        "value": 0.33 }
@@ -813,6 +876,9 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
 | `thresholds` is echoed in full | F3-AC3: the UI never hardcodes a limit |
 | `sampling` is `null` or an object naming the row cap used | F1-AC7: sampling is recorded and repeated on the report and in the JSON |
 | `influence` is `{ "available": false, "reason": "unavailable" }` when SHAP fails, and nothing else in the payload changes | F3-AC5: a broken explainer costs one technical section, not the verdict |
+| `stress` is the verdict stability block: `stability.counts` sums to `resamples`; `margins` covers every check with a finite value and a numeric margin (C5 `group_too_small` is omitted); `closest_check` is the smallest `kind: "metric"` margin; `flip_distance.C1` and `flip_distance.C5` carry exact add-only row counts | F13: stability and proximity are traceable; row counts are never given for C2, C3 or C4 and row distances are kept out of `closest_check` so units cannot mix |
+| `definition_sensitivity` is `status: "tested"` with at most two variants, `"no_variants"` when the outcome is binary and no age banding applies, or `"skipped"` with `reason` `file_too_large` / `unavailable`. `holds` is `true` only when every tested variant keeps the primary verdict; `callout` is non-null only when a verdict changes | F13: plausible alternatives are tested deterministically under the parent seed; skip is by row count, never wall-clock. All sentences come from `report_text.py` |
+| Repairs set `stress` and `definition_sensitivity` to `null`, and payloads stored before F13 omit both keys; readers treat both as optional | No DDL migration; `analyses.result` already stores the full payload unchanged |
 | `narrative` is never `null` | If no `analysis_narratives` row exists, the builder returns the template with `kind: "template"`. F4-AC4 is structural, not a promise the database can quietly break |
 | No field ever holds a cell value | §3.1 |
 | The JSON export is this object, serialised | F5-AC4: no client-side recomputation. S8: built from the tables on every read |
