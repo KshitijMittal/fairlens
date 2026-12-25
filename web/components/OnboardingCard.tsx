@@ -275,6 +275,21 @@ export default function OnboardingCard() {
               ) : (
                 <>
                   <button
+                    type="button"
+                    className="btn btn--ghost onboard__back"
+                    data-testid="onboarding-back"
+                    onClick={(event) => {
+                      // The button is replaced by Continue mid-click; without this
+                      // the browser falls back to submitting the form.
+                      event.preventDefault();
+                      setError(null);
+                      setStep(1);
+                    }}
+                    disabled={busy}
+                  >
+                    Back
+                  </button>
+                  <button
                     type="submit"
                     className="btn btn--primary"
                     data-testid="onboarding-save"

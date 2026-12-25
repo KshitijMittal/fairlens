@@ -91,6 +91,17 @@ test("optional details can be saved from the card", async ({ page }) => {
   await card.getByLabel("Sector").selectOption("research");
   await card.getByLabel("Team size").selectOption("11_50");
   await card.getByLabel("Experience with fairness").selectOption("practitioner");
+
+  await page.getByTestId("onboarding-back").click();
+  await expect(card).toHaveAttribute("data-step", "1");
+  await expect(card.getByLabel(/Display name/)).toHaveValue("Maya Chen");
+  await expect(card.getByLabel(/Role/)).toHaveValue("data_scientist");
+  await expect(card.getByLabel(/Primary use/)).toHaveValue("dataset_review");
+  await page.getByTestId("onboarding-continue").click();
+  await expect(card).toHaveAttribute("data-step", "2");
+  await expect(card.getByLabel("Job title")).toHaveValue("Senior Data Scientist");
+  await expect(card.getByLabel("Experience with fairness")).toHaveValue("practitioner");
+
   await page.getByTestId("onboarding-save").click();
   await expect(card).toBeHidden();
 

@@ -2826,7 +2826,6 @@ main > .section {
 .onboard__actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   margin-top: 4px;
 }
@@ -2835,8 +2834,16 @@ main > .section {
   margin-left: auto;
 }
 
+.onboard__back {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
 .onboard__skip {
   height: 30px;
+  margin-left: auto;
   padding: 0 10px;
   font-size: 13px;
   color: var(--ink-muted);
