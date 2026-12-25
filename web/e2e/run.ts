@@ -30,7 +30,8 @@ export const HEADLINES: Record<Verdict, string> = {
   pass: "All five checks passed.",
 };
 
-export async function createRun(page: Page, verdict: Verdict): Promise<{ id: string }> {
+export async function createRun(page: Page, verdict: Verdict,
+                                extra: Record<string, string | boolean> = {}): Promise<{ id: string }> {
   const email = `e2e-${verdict}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
   const signup = await page.request.post("/api/v1/auth/signup", {
     data: { email, password: "Correct-horse-1" },
@@ -42,7 +43,7 @@ export async function createRun(page: Page, verdict: Verdict): Promise<{ id: str
   const res = await page.request.post("/api/v1/analyses", {
     multipart: {
       file: { name: path.basename(absolute), mimeType: "text/csv", buffer: fs.readFileSync(absolute) },
-      confirmations: JSON.stringify(confirmations),
+      confirmations: JSON.stringify({ ...confirmations, ...extra }),
     },
     timeout: 180_000,
   });

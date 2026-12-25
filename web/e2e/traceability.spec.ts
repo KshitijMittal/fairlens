@@ -29,4 +29,31 @@ test("every summary figure exists in the technical view and in the payload", asy
     await expect(table).toContainText(top.feature);
     await expect(table).toContainText(top.value.toFixed(3));
   }
+
+  const stressSummary = page.getByTestId("stress-summary");
+  const stressTechnical = page.getByTestId("technical-stress");
+  await expect(stressSummary).toContainText(stored.stress.stability.sentence);
+  await expect(stressSummary).toContainText(stored.stress.closest_check.sentence);
+  await expect(stressSummary).toContainText(stored.stress.flip_distance.C1.sentence);
+  await expect(stressTechnical).toContainText(stored.stress.stability.sentence);
+  await expect(stressTechnical).toContainText(stored.stress.flip_distance.C5.sentence);
+
+  const sensitivity = page.getByTestId("definition-sensitivity");
+  const sensitivityTechnical = page.getByTestId("technical-sensitivity");
+  await expect(sensitivity).toContainText(stored.definition_sensitivity.sentence);
+  await expect(sensitivityTechnical).toContainText(stored.definition_sensitivity.sentence);
+});
+
+test("definition sensitivity shows wider age bands in summary and technical view", async ({ page }) => {
+  const result = await createRun(page, "fail", { age_banding: true });
+  const stored = await (await page.request.get(`/api/v1/analyses/${result.id}`)).json();
+  expect(stored.definition_sensitivity.status).toBe("tested");
+  const variant = stored.definition_sensitivity.variants[0] as { sentence: string };
+  expect(variant.sentence).toContain("20-year age bands");
+
+  await page.goto(`/analysis/${result.id}`);
+  await page.getByText("Show the technical view").click();
+  await expect(page.getByTestId("definition-sensitivity")).toContainText(variant.sentence);
+  await expect(page.getByTestId("technical-sensitivity")).toContainText(variant.sentence);
+  await expect(page.getByTestId("technical-sensitivity")).toContainText("20-year age bands");
 });
