@@ -81,6 +81,28 @@ class Repository:
             )
             return cur.fetchone()
 
+    def update_profile(
+        self, user_id: uuid.UUID, display_name: str | None, job_title: str | None,
+        job_role: str | None, organisation: str | None, sector: str | None,
+        team_size: str | None, use_case: str | None, experience_level: str | None,
+    ) -> dict:
+        with self._pool.connection() as conn:
+            cur = conn.execute(
+                q.get_query("users_update_profile"),
+                {
+                    "user_id": str(user_id),
+                    "display_name": display_name,
+                    "job_title": job_title,
+                    "job_role": job_role,
+                    "organisation": organisation,
+                    "sector": sector,
+                    "team_size": team_size,
+                    "use_case": use_case,
+                    "experience_level": experience_level,
+                },
+            )
+            return cur.fetchone()
+
     def delete_user(self, user_id: uuid.UUID) -> None:
         with self._pool.connection() as conn:
             conn.execute(q.get_query("users_delete"), {"user_id": str(user_id)})

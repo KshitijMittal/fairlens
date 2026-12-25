@@ -4,6 +4,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from app.db import get_pool
+from app.services import rate_limit
 
 
 def _signup(client: TestClient) -> dict:
@@ -90,6 +91,84 @@ def test_password_change_revokes_old_sessions():
             "email": me["email"], "password": me["password"]}).status_code == 401
         assert client.post("/v1/auth/login", json={
             "email": me["email"], "password": "Another-horse-1"}).status_code == 200
+
+
+def test_profile_details_are_saved_validated_and_cleared():
+    with _client() as client:
+        _signup(client)
+        res = client.post("/v1/account/profile", json={
+            "display_name": "  Maya Chen ",
+            "job_title": " Senior Data Scientist ",
+            "job_role": "data_scientist",
+            "organisation": "  Example Lab ",
+            "sector": "research",
+            "team_size": "11_50",
+            "use_case": "dataset_review",
+            "experience_level": "practitioner",
+        })
+        assert res.status_code == 200, res.text
+        assert res.json()["display_name"] == "Maya Chen"
+        assert res.json()["job_title"] == "Senior Data Scientist"
+        assert res.json()["organisation"] == "Example Lab"
+        assert res.json()["sector"] == "research"
+        assert res.json()["team_size"] == "11_50"
+        assert res.json()["experience_level"] == "practitioner"
+
+        account = client.get("/v1/account").json()
+        assert account["job_role"] == "data_scientist"
+        assert account["job_title"] == "Senior Data Scientist"
+        assert account["sector"] == "research"
+        assert account["team_size"] == "11_50"
+        assert account["use_case"] == "dataset_review"
+        assert account["experience_level"] == "practitioner"
+        assert account["sign_in_method"] == "email_password"
+
+        for body in (
+            {"job_role": "wizard"},
+            {"sector": "space"},
+            {"team_size": "nine"},
+            {"use_case": "model_audit"},
+            {"experience_level": "guru"},
+            {"job_title": "x" * 81},
+        ):
+            assert client.post("/v1/account/profile", json=body).status_code == 422
+
+        cleared = client.post("/v1/account/profile", json={
+            "display_name": " ", "job_title": "", "job_role": None, "organisation": "",
+            "sector": None, "team_size": "", "use_case": None, "experience_level": "",
+        })
+        assert cleared.status_code == 200, cleared.text
+        account = client.get("/v1/account").json()
+        for field in (
+            "display_name", "job_title", "organisation", "sector", "team_size",
+            "job_role", "use_case", "experience_level",
+        ):
+            assert account[field] is None
+
+    assert _client().post("/v1/account/profile", json={"display_name": "No"}).status_code == 401
+
+
+def test_password_change_rejects_reuse_and_rate_limits_wrong_attempts():
+    with _client() as client:
+        me = _signup(client)
+
+        same = client.post("/v1/account/password", json={
+            "current_password": me["password"], "new_password": me["password"]})
+        assert same.status_code == 422, same.text
+
+        for _ in range(rate_limit.PASSWORD_FAIL_LIMIT):
+            wrong = client.post("/v1/account/password", json={
+                "current_password": "Wrong-horse-1", "new_password": "Another-horse-1"})
+            assert wrong.status_code == 401, wrong.text
+
+        locked = client.post("/v1/account/password", json={
+            "current_password": me["password"], "new_password": "Another-horse-1"})
+        assert locked.status_code == 429
+        assert int(locked.headers["Retry-After"]) > 0
+
+        login = _client().post("/v1/auth/login", json={
+            "email": me["email"], "password": me["password"]})
+        assert login.status_code == 200
 
 
 def test_account_delete_api_leaves_zero_rows():

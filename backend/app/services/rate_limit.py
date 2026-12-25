@@ -12,6 +12,7 @@ USER_ANALYSIS_LIMIT = 20
 AI_CALL_LIMIT = 60
 RESET_EMAIL_LIMIT = 3
 LOGIN_FAIL_LIMIT = 10
+PASSWORD_FAIL_LIMIT = 5
 
 
 def client_ip(request: Request) -> str:

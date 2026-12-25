@@ -1,4 +1,4 @@
-"""All fourteen migrations apply to an empty Postgres 16, and a second run is a no-op."""
+"""All seventeen migrations apply to an empty Postgres 16, and a second run is a no-op."""
 from app.db import _make_unpooled, get_pool
 from app.db import migrate
 
@@ -8,10 +8,11 @@ EXPECTED = [
     "0007_analysis_narratives", "0008_analysis_repairs",
     "0009_chat_messages", "0010_shares", "0011_rate_limits",
     "0012_llm_cache", "0013_top_level_analyses", "0014_immutability",
+    "0015_user_profile", "0016_user_profile_details", "0017_trim_use_cases",
 ]
 
 
-def test_all_fourteen_are_applied():
+def test_all_seventeen_are_applied():
     with get_pool().connection() as conn:
         versions = [row["version"] for row in
                     conn.execute("select version from schema_migrations order by version")]

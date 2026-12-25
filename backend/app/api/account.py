@@ -12,10 +12,34 @@ from app.auth.sessions import (
     set_session_cookie,
 )
 from app.db import Repository
+from app.services import rate_limit
 
 router = APIRouter(prefix="/v1/account", tags=["account"])
 
 DELETE_PHRASE = "delete my account"
+
+JOB_ROLES = {
+    "data_scientist", "ml_engineer", "data_analyst", "product_manager",
+    "researcher", "risk_compliance", "educator", "student", "other",
+}
+USE_CASES = {"dataset_review", "research", "other"}
+SECTORS = {
+    "technology", "finance", "healthcare", "education",
+    "public_sector", "research", "nonprofit", "other",
+}
+TEAM_SIZES = {"solo", "2_10", "11_50", "51_200", "201_1000", "1000_plus"}
+EXPERIENCE_LEVELS = {"new", "some", "practitioner", "expert"}
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, max_length=100)
+    job_title: str | None = Field(default=None, max_length=80)
+    job_role: str | None = Field(default=None, max_length=40)
+    organisation: str | None = Field(default=None, max_length=120)
+    sector: str | None = Field(default=None, max_length=40)
+    team_size: str | None = Field(default=None, max_length=20)
+    use_case: str | None = Field(default=None, max_length=40)
+    experience_level: str | None = Field(default=None, max_length=30)
 
 
 class PasswordChangeRequest(BaseModel):
@@ -25,6 +49,12 @@ class PasswordChangeRequest(BaseModel):
 
 class DeleteAccountRequest(BaseModel):
     confirmation: str
+
+
+def _optional_text(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return value.strip() or None
 
 
 @router.get("")
@@ -38,8 +68,60 @@ def account(request: Request, user_id: uuid.UUID = Depends(require_user)) -> dic
         "id": str(user["id"]),
         "email": user["email"],
         "display_name": user["display_name"],
+        "job_title": user["job_title"],
+        "job_role": user["job_role"],
+        "organisation": user["organisation"],
+        "sector": user["sector"],
+        "team_size": user["team_size"],
+        "use_case": user["use_case"],
+        "experience_level": user["experience_level"],
         "has_password": bool(user["password_hash"]),
+        "sign_in_method": "email_password" if user["password_hash"] else "google",
         "counts": {key: int(value) for key, value in counts.items()},
+    }
+
+
+@router.post("/profile")
+def update_profile(
+    request: Request,
+    data: ProfileUpdateRequest,
+    user_id: uuid.UUID = Depends(require_user),
+) -> dict:
+    display_name = _optional_text(data.display_name)
+    job_title = _optional_text(data.job_title)
+    job_role = _optional_text(data.job_role)
+    organisation = _optional_text(data.organisation)
+    sector = _optional_text(data.sector)
+    team_size = _optional_text(data.team_size)
+    use_case = _optional_text(data.use_case)
+    experience_level = _optional_text(data.experience_level)
+    if job_role is not None and job_role not in JOB_ROLES:
+        raise HTTPException(status_code=422, detail="Choose a role from the list.")
+    if sector is not None and sector not in SECTORS:
+        raise HTTPException(status_code=422, detail="Choose a sector from the list.")
+    if team_size is not None and team_size not in TEAM_SIZES:
+        raise HTTPException(status_code=422, detail="Choose a team size from the list.")
+    if use_case is not None and use_case not in USE_CASES:
+        raise HTTPException(status_code=422, detail="Choose a use case from the list.")
+    if experience_level is not None and experience_level not in EXPERIENCE_LEVELS:
+        raise HTTPException(status_code=422, detail="Choose an experience level from the list.")
+    repo: Repository = request.app.state.repo
+    user = repo.update_profile(
+        user_id, display_name, job_title, job_role, organisation,
+        sector, team_size, use_case, experience_level,
+    )
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    return {
+        "message": "Account details saved.",
+        "display_name": user["display_name"],
+        "job_title": user["job_title"],
+        "job_role": user["job_role"],
+        "organisation": user["organisation"],
+        "sector": user["sector"],
+        "team_size": user["team_size"],
+        "use_case": user["use_case"],
+        "experience_level": user["experience_level"],
     }
 
 
@@ -55,11 +137,19 @@ def change_password(
     if not user or not user["password_hash"]:
         raise HTTPException(status_code=409,
                             detail="This account signs in with Google.")
+    fail_key = rate_limit.hash_value(str(user_id))
+    rate_limit.ensure_within(repo, "password_fail", fail_key,
+                             rate_limit.PASSWORD_FAIL_LIMIT)
     if not verify_password(data.current_password, user["password_hash"]):
+        rate_limit.enforce(repo, "password_fail", fail_key,
+                           rate_limit.PASSWORD_FAIL_LIMIT)
         raise HTTPException(status_code=401, detail="Incorrect current password.")
     problem = password_problem(data.new_password)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
+    if data.new_password == data.current_password:
+        raise HTTPException(status_code=422,
+                            detail="New password must be different from your current password.")
 
     repo.set_password(user_id, hash_password(data.new_password))
     # Revoke every old session, then keep the person who changed it signed in.
