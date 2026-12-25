@@ -111,6 +111,138 @@ DISCLAIMER = (
     "determination."
 )
 
+STATE_WORDS = {"fail": "Fail", "warn": "Warn", "inconclusive": "Inconclusive", "pass": "Pass"}
+
+STRESS_METHOD = (
+    "Bootstrap from the analysed rows; each resample re-applies thresholds and group-size "
+    "rules. Interval-width rules are not re-estimated inside each resample."
+)
+STRESS_GUARDRAIL = (
+    "A stress check describes how stable the verdict is. It is not guidance for editing "
+    "records."
+)
+STRESS_ASSUMPTION = (
+    "Add-only: records with the positive outcome are added to lower-rate groups; remaining "
+    "groups are unchanged."
+)
+SENSITIVITY_NOTE = (
+    "Alternative definitions are hypothetical re-analyses of your data under the same seed and "
+    "thresholds. They do not change your primary verdict."
+)
+SENSITIVITY_CALLOUT = "Your verdict depends on how the question is defined."
+SENSITIVITY_SKIPPED = {
+    "no_variants": "No plausible alternative definition was available for this dataset.",
+    "file_too_large": "This file is too large for the alternative-definition check, which was "
+                      "skipped to keep the run fast.",
+    "unavailable": "The alternative-definition check could not be completed; the primary verdict "
+                   "is unaffected.",
+}
+
+
+def stability_sentence(rate: float, verdict: str) -> str:
+    return (f"{round(rate * 100)}% of resamples give the same verdict: "
+            f"{STATE_WORDS[verdict]}.")
+
+
+def margin_sentence(code: str, name: str, distance: float, next_state: str,
+                    kind: str = "metric") -> str:
+    if kind == "rows":
+        return (f"Check {code} ({name}) needs {int(distance):,} more rows to reach "
+                f"{STATE_WORDS[next_state]}.")
+    return f"Check {code} ({name}) is {distance:.3f} from the {STATE_WORDS[next_state]} line."
+
+
+def closest_sentence(code: str, name: str, distance: float, next_state: str,
+                     kind: str = "metric") -> str:
+    if kind == "rows":
+        return (f"The closest line is {code} ({name}): {int(distance):,} more rows would reach "
+                f"{STATE_WORDS[next_state]}.")
+    return (f"The closest line is {code} ({name}): {distance:.3f} from "
+            f"{STATE_WORDS[next_state]}.")
+
+
+def flip_sentence(targets: list[dict], positive: str, state: str) -> str:
+    if state == "pass":
+        return ("The recorded-outcome check already passes; adding favorable records cannot "
+                "move it further.")
+    if state not in ("fail", "warn"):
+        return "The recorded-outcome check could not be judged, so there is no threshold margin."
+    if not targets:
+        return "Adding favorable records would not move the recorded-outcome check across a line."
+    chunks = []
+    for target in targets:
+        breakdown = "; ".join(
+            f"{_display_group(row['group'])} +{row['add_positive_rows']:,}"
+            for row in target["by_group"])
+        chunks.append(
+            f"At least {target['add_positive_rows']:,} more records with the positive outcome "
+            f"\"{positive}\" ({breakdown}) would move C1 to {STATE_WORDS[target['state']]}.")
+    return " ".join(chunks)
+
+
+def sample_adequacy_sentence(shortfalls: list[dict], state: str) -> str:
+    if state == "pass" and not shortfalls:
+        return "The sample-adequacy check already passes; adding rows cannot move it further."
+    if shortfalls:
+        total = sum(row["need_rows"] for row in shortfalls)
+        parts = ", ".join(
+            f"{_display_group(row['group'])} +{row['need_rows']:,} (has {row['have']:,})"
+            for row in shortfalls)
+        return (f"At least {total:,} more rows would bring every group to 100: {parts}. "
+                "C5 also needs the interval half-width at or below 0.05 before it can pass.")
+    return ("Every group already has at least 100 rows; C5 needs the interval half-width to "
+            "narrow to 0.05, which takes more rows.")
+
+
+def sensitivity_variant_label(kind: str, alternative: str | None = None,
+                              width: int | None = None) -> str:
+    if kind == "positive_label":
+        return f'Positive outcome "{alternative}"'
+    return f"{width}-year age bands"
+
+
+def sensitivity_variant_description(kind: str, column: str, primary: str,
+                                    alternative: str | None = None,
+                                    width: int | None = None) -> str:
+    if kind == "positive_label":
+        return (f'Treat "{alternative}" in {column} as the positive outcome instead of '
+                f'"{primary}".')
+    return f"Group {column} into {width}-year bands instead of 10-year bands."
+
+
+def sensitivity_variant_sentence(label: str, verdict: str, primary_verdict: str,
+                                 changed_checks: list[dict]) -> str:
+    if verdict == primary_verdict and not changed_checks:
+        return f"{label}: {STATE_WORDS[verdict]}, the same as the primary verdict."
+    if verdict == primary_verdict:
+        changes = "; ".join(f"{row['code']} {STATE_WORDS[row['from']]} → {STATE_WORDS[row['to']]}"
+                            for row in changed_checks)
+        return (f"{label}: {STATE_WORDS[verdict]}, the same as the primary verdict. "
+                f"Changed checks: {changes}.")
+    changes = "; ".join(f"{row['code']} {STATE_WORDS[row['from']]} → {STATE_WORDS[row['to']]}"
+                        for row in changed_checks)
+    suffix = f" Changed checks: {changes}." if changes else ""
+    return (f"{label}: {STATE_WORDS[verdict]} (primary: {STATE_WORDS[primary_verdict]})."
+            f"{suffix}")
+
+
+def sensitivity_sentence(tested: int, holds: bool | None, changed_verdicts: int,
+                         changed_states: int) -> str:
+    if tested == 0:
+        return SENSITIVITY_SKIPPED["no_variants"]
+    plural = "definition" if tested == 1 else "definitions"
+    if holds:
+        if changed_states:
+            return (f"The verdict holds under all {tested} alternative {plural} tested, though "
+                    "at least one check state changed.")
+        return f"The verdict holds under all {tested} alternative {plural} tested."
+    if changed_verdicts >= tested:
+        if tested == 1:
+            return f"The verdict changes under the alternative {plural} tested."
+        return f"The verdict changes under all {tested} alternative definitions tested."
+    return (f"The verdict changes under {changed_verdicts} of the {tested} alternative "
+            f"definitions tested.")
+
 
 _DISPLAY_GROUPS = {"female": "women", "male": "men", "group_a": "group a", "group_b": "group b"}
 

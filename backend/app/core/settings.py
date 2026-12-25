@@ -21,6 +21,13 @@ C5_MAX_RATE_HALF_WIDTH = THRESHOLDS["sample_adequacy"]["max_rate_half_width"]
 FOLDS = 5
 POSITIVE_RATE_THRESHOLD = 0.5
 SAMPLING_THRESHOLD = 50_000
+AGE_BAND_WIDTH = 10
+WIDER_AGE_BAND_WIDTH = 20
+# shortcut: definition stress is skipped above 20,000 rows to protect the 20 s
+# 50,000-row target (one 50k run measured ~12 s locally, so two variants do not fit);
+# upgrade when the analysis moves to a worker queue.
+SENSITIVITY_MAX_ROWS = 20_000
+SENSITIVITY_MAX_VARIANTS = 2
 
 
 def derive_seed(file_bytes: bytes, confirmations: dict) -> int:

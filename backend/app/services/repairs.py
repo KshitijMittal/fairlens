@@ -139,7 +139,8 @@ def _run(raw: bytes, name: str, frame: pd.DataFrame, clean_stats: dict, parent: 
          conf: dict, *, weight=None, drop=()) -> dict:
     result = engine.run(raw, name, confirmations=conf, frame=frame, clean_stats=clean_stats,
                         sample_weight=weight, drop_features=tuple(drop),
-                        with_influence=False, seed_override=parent["seed"])
+                        with_influence=False, seed_override=parent["seed"],
+                        with_stress=False, with_sensitivity=False)
     result["dataset"]["is_sample"] = bool(parent["dataset"]["is_sample"])
     result["dataset"]["sample"] = parent["dataset"].get("sample")
     return result

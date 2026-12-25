@@ -5,6 +5,7 @@ C1-C5 + per-group tables + bootstrap intervals -> verdict + AnalysisResult.
 """
 import hashlib
 import logging
+import math
 import time
 from datetime import datetime, timezone
 
@@ -19,10 +20,11 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from pandas.api.types import is_numeric_dtype
 
 from app.core import report_text, verdict as verdict_mod
-from app.core.settings import (BOOTSTRAP_CONFIDENCE, BOOTSTRAP_RESAMPLES, C5_MAX_RATE_HALF_WIDTH,
-                               C5_MIN_GROUP_ROWS, ENGINE_VERSION, FOLDS, MIN_GROUP_ROWS,
-                               POSITIVE_RATE_THRESHOLD, RATIO_MAX_HALF_WIDTH, SAMPLING_THRESHOLD,
-                               THRESHOLDS, derive_seed)
+from app.core.settings import (AGE_BAND_WIDTH, BOOTSTRAP_CONFIDENCE, BOOTSTRAP_RESAMPLES,
+                               C5_MAX_RATE_HALF_WIDTH, C5_MIN_GROUP_ROWS, ENGINE_VERSION, FOLDS,
+                               MIN_GROUP_ROWS, POSITIVE_RATE_THRESHOLD, RATIO_MAX_HALF_WIDTH,
+                               SAMPLING_THRESHOLD, SENSITIVITY_MAX_ROWS, SENSITIVITY_MAX_VARIANTS,
+                               THRESHOLDS, WIDER_AGE_BAND_WIDTH, derive_seed)
 from app.services import parsing
 
 ALPHA = (1 - BOOTSTRAP_CONFIDENCE) / 2 * 100
@@ -125,7 +127,10 @@ def _bootstrap(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
             column = column[~np.isnan(column)]
             lo, hi = np.percentile(column, [ALPHA, 100 - ALPHA])
             out["rates"][(kind, label)] = (float(lo), float(hi))
-        ratio = np.nanmin(rates, axis=1) / np.nanmax(rates, axis=1)
+        lo_rates = np.nanmin(rates, axis=1)
+        hi_rates = np.nanmax(rates, axis=1)
+        ratio = np.divide(lo_rates, hi_rates, out=np.zeros_like(lo_rates),
+                          where=np.isfinite(hi_rates) & (hi_rates > 0))
         ratio = ratio[~np.isnan(ratio)]
         lo, hi = np.percentile(ratio, [ALPHA, 100 - ALPHA])
         out["ratio"][kind] = (float(lo), float(hi))
@@ -170,11 +175,298 @@ def _cramers_v(a: pd.Series, b: pd.Series) -> float:
     return float(np.sqrt(max(chi2 / n, 0.0) / denom)) if denom > 0 else 0.0
 
 
+def _check_margin(check: dict, group_counts: dict, rate_hws: dict) -> dict | None:
+    value = check["value"]
+    if value is None or not math.isfinite(value):
+        return None
+    state = check["state"]
+    code = check["code"]
+    name = check["name"]
+    kind = "metric"
+    line = 0.0
+    next_state = "warn"
+
+    if code in ("C1", "C2"):
+        pass_at = THRESHOLDS["parity"]["pass_at"]
+        warn_at = THRESHOLDS["parity"]["warn_at"]
+        if value >= pass_at:
+            next_state, line = "warn", pass_at
+        elif value >= warn_at:
+            if value - warn_at <= pass_at - value:
+                next_state, line = "fail", warn_at
+            else:
+                next_state, line = "pass", pass_at
+        else:
+            next_state, line = "warn", warn_at
+    elif code == "C3":
+        warn_at = THRESHOLDS["amplification"]["warn_at"]
+        fail_at = THRESHOLDS["amplification"]["fail_at"]
+        if value < warn_at:
+            next_state, line = "warn", warn_at
+        elif value < fail_at:
+            if value - warn_at <= fail_at - value:
+                next_state, line = "pass", warn_at
+            else:
+                next_state, line = "fail", fail_at
+        else:
+            next_state, line = "warn", fail_at
+    elif code == "C4":
+        pass_at = THRESHOLDS["equal_opportunity"]["pass_at"]
+        fail_at = THRESHOLDS["equal_opportunity"]["fail_at"]
+        if value <= pass_at:
+            next_state, line = "warn", pass_at
+        elif value <= fail_at:
+            if value - pass_at <= fail_at - value:
+                next_state, line = "pass", pass_at
+            else:
+                next_state, line = "fail", fail_at
+        else:
+            next_state, line = "warn", fail_at
+    else:  # C5
+        max_hw = C5_MAX_RATE_HALF_WIDTH
+        warn_hw = RATIO_MAX_HALF_WIDTH
+        shortfall = sum(max(0, C5_MIN_GROUP_ROWS - group_counts[label])
+                        for label in group_counts)
+        if state == "inconclusive" and check["reason"] == "group_too_small":
+            return None
+        if state == "warn" and shortfall > 0:
+            if max(rate_hws.values()) <= max_hw:
+                kind = "rows"
+                line = float(C5_MIN_GROUP_ROWS)
+                next_state = "pass"
+                distance = shortfall
+                return {
+                    "code": code, "name": name, "value": value, "state": state,
+                    "next_state": next_state, "distance": distance, "threshold": line,
+                    "kind": kind,
+                    "sentence": report_text.margin_sentence(
+                        code, name, distance, next_state, kind),
+                }
+            next_state, line = "inconclusive", warn_hw
+        elif value <= max_hw:
+            next_state, line = "warn", max_hw
+        elif value <= warn_hw:
+            if value - max_hw <= warn_hw - value:
+                next_state, line = "pass", max_hw
+            else:
+                next_state, line = "inconclusive", warn_hw
+        else:
+            next_state, line = "warn", warn_hw
+
+    if kind == "rows":
+        distance = int(round(abs(value - line)))
+    else:
+        distance = round(abs(value - line), 3)
+    return {
+        "code": code, "name": name, "value": value, "state": state,
+        "next_state": next_state, "distance": distance, "threshold": round(line, 3),
+        "kind": kind,
+        "sentence": report_text.margin_sentence(code, name, distance, next_state, kind),
+    }
+
+
+def _c1_flip_targets(rates_h: dict, group_counts: dict, positive_counts: dict,
+                     state: str, labels: list[str]) -> list[dict]:
+    if state not in ("fail", "warn"):
+        return []
+    max_rate = max(rates_h.values())
+    if max_rate <= 0:
+        return []
+    if state == "fail":
+        thresholds = [("warn", THRESHOLDS["parity"]["warn_at"]),
+                      ("pass", THRESHOLDS["parity"]["pass_at"])]
+    else:
+        thresholds = [("pass", THRESHOLDS["parity"]["pass_at"])]
+    targets = []
+    for target_state, ratio_threshold in thresholds:
+        target_rate = ratio_threshold * max_rate
+        denominator = 1 - target_rate
+        by_group = []
+        total = 0
+        for label in labels:
+            if rates_h[label] >= target_rate:
+                continue
+            p = positive_counts[label]
+            n = group_counts[label]
+            need = math.ceil((target_rate * n - p) / denominator - 1e-9)
+            if need <= 0:
+                continue
+            by_group.append({
+                "group": label, "add_positive_rows": int(need),
+                "selection_rate": round(rates_h[label], 3),
+                "target_rate": round(target_rate, 3),
+            })
+            total += need
+        if total > 0:
+            targets.append({
+                "state": target_state, "threshold": ratio_threshold,
+                "add_positive_rows": int(total), "by_group": by_group,
+            })
+    return targets
+
+
+def _stress(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
+            oof_labels: np.ndarray, positive: str, primary_verdict: str,
+            checks: list[dict], rates_h: dict, positive_counts: dict,
+            group_counts: dict, rate_hws: dict) -> dict:
+    """Re-evaluate the verdict on bootstrap resamples and measure threshold margins."""
+    rng = np.random.default_rng(seed)
+    codes = pd.Categorical(groups, categories=labels).codes
+    n = len(y)
+    g_count = len(labels)
+    verdict_counts = {"fail": 0, "warn": 0, "inconclusive": 0, "pass": 0}
+    same = 0
+    interval_pass = all(rate_hws[label] <= C5_MAX_RATE_HALF_WIDTH for label in labels)
+    interval_warn_ok = all(rate_hws[label] <= RATIO_MAX_HALF_WIDTH for label in labels)
+    parity = THRESHOLDS["parity"]
+    amp_t = THRESHOLDS["amplification"]
+    eq_t = THRESHOLDS["equal_opportunity"]
+
+    for _ in range(BOOTSTRAP_RESAMPLES):
+        idx = rng.integers(0, n, n)
+        gc = codes[idx]
+        y_r = y[idx]
+        m_r = oof_labels[idx]
+        n_g = np.bincount(gc, minlength=g_count)
+        pos = np.bincount(gc[y_r == 1], minlength=g_count)
+        mpos = np.bincount(gc[m_r == 1], minlength=g_count)
+        tp = np.bincount(gc[(y_r == 1) & (m_r == 1)], minlength=g_count)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            rate_h = np.where(n_g > 0, pos / n_g, 0.0)
+            rate_m = np.where(n_g > 0, mpos / n_g, 0.0)
+        ratio_h = float(rate_h.min() / rate_h.max()) if rate_h.max() > 0 else 0.0
+        ratio_m = float(rate_m.min() / rate_m.max()) if rate_m.max() > 0 else 0.0
+        small = bool((n_g < MIN_GROUP_ROWS).any())
+        if small:
+            c1 = c2 = "inconclusive"
+        else:
+            c1 = ("pass" if ratio_h >= parity["pass_at"] else
+                  "warn" if ratio_h >= parity["warn_at"] else "fail")
+            c2 = ("pass" if ratio_m >= parity["pass_at"] else
+                  "warn" if ratio_m >= parity["warn_at"] else "fail")
+        amplification = ((float(rate_m.max()) - float(rate_m.min()))
+                         - (float(rate_h.max()) - float(rate_h.min())))
+        if amplification < amp_t["warn_at"]:
+            c3 = "pass"
+        elif amplification < amp_t["fail_at"]:
+            c3 = "warn"
+        else:
+            c3 = "fail"
+        if (n_g == 0).any() or (pos == 0).any() or (n_g - pos == 0).any():
+            c4 = "inconclusive"
+        else:
+            tpr = tp / pos
+            gap = float(tpr.max() - tpr.min())
+            c4 = ("pass" if gap <= eq_t["pass_at"] else
+                  "warn" if gap <= eq_t["fail_at"] else "fail")
+        if small:
+            c5 = "inconclusive"
+        elif (n_g >= C5_MIN_GROUP_ROWS).all() and interval_pass:
+            c5 = "pass"
+        elif interval_warn_ok:
+            c5 = "warn"
+        else:
+            c5 = "inconclusive"
+        overall = verdict_mod.overall(
+            {"C1": c1, "C2": c2, "C3": c3, "C4": c4, "C5": c5})
+        verdict_counts[overall] += 1
+        if overall == primary_verdict:
+            same += 1
+
+    rate = same / BOOTSTRAP_RESAMPLES if BOOTSTRAP_RESAMPLES else 0.0
+    margins = [m for m in (_check_margin(check, group_counts, rate_hws) for check in checks)
+               if m is not None]
+    comparable = [m for m in margins if m["kind"] == "metric"]
+    closest = (min(comparable,
+                   key=lambda m: (m["distance"], verdict_mod.ORDER.index(m["code"])))
+               if comparable else None)
+    if closest is not None:
+        closest = {**closest, "sentence": report_text.closest_sentence(
+            closest["code"], closest["name"], closest["distance"],
+            closest["next_state"], closest["kind"])}
+
+    states = {check["code"]: check["state"] for check in checks}
+    c1_targets = _c1_flip_targets(rates_h, group_counts, positive_counts,
+                                  states["C1"], labels)
+    c5_by_group = [
+        {"group": label, "have": group_counts[label],
+         "need_rows": int(max(0, C5_MIN_GROUP_ROWS - group_counts[label]))}
+        for label in labels
+    ]
+    c5_shortfalls = [row for row in c5_by_group if row["need_rows"] > 0]
+    return {
+        "method": report_text.STRESS_METHOD,
+        "guardrail": report_text.STRESS_GUARDRAIL,
+        "assumption": report_text.STRESS_ASSUMPTION,
+        "stability": {
+            "resamples": BOOTSTRAP_RESAMPLES,
+            "same_verdict": same,
+            "same_verdict_rate": round(rate, 3),
+            "counts": verdict_counts,
+            "sentence": report_text.stability_sentence(rate, primary_verdict),
+        },
+        "margins": margins,
+        "closest_check": closest,
+        "flip_distance": {
+            "C1": {
+                "state": states["C1"],
+                "positive_value": positive,
+                "targets": c1_targets,
+                "sentence": report_text.flip_sentence(c1_targets, positive, states["C1"]),
+            },
+            "C5": {
+                "state": states["C5"],
+                "target_state": "pass",
+                "min_group_rows": C5_MIN_GROUP_ROWS,
+                "add_rows": int(sum(row["need_rows"] for row in c5_by_group)),
+                "by_group": c5_by_group,
+                "interval_half_width": round(max(rate_hws.values()), 3),
+                "interval_ok": bool(max(rate_hws.values()) <= C5_MAX_RATE_HALF_WIDTH),
+                "sentence": report_text.sample_adequacy_sentence(
+                    c5_shortfalls, states["C5"]),
+            },
+        },
+    }
+
+
+def _sensitivity_specs(frame: pd.DataFrame, outcome_col: str, positive: str,
+                       age_applied: bool, age_col: str | None) -> list[dict]:
+    specs = []
+    if outcome_col not in frame.columns:
+        return specs
+    counts = frame[outcome_col].astype(str).value_counts()
+    values = sorted(counts.index.tolist())
+    if len(values) > 2:
+        alternatives = sorted((value for value in values if value != positive),
+                              key=lambda value: (-int(counts.get(value, 0)), value))
+        for alternative in alternatives[:SENSITIVITY_MAX_VARIANTS]:
+            specs.append({"kind": "positive_label", "alternative": alternative})
+    if age_applied and age_col and len(specs) < SENSITIVITY_MAX_VARIANTS:
+        specs.append({"kind": "wider_age_bands", "width": WIDER_AGE_BAND_WIDTH})
+    return specs
+
+
+def _sensitivity_skip(reason: str) -> dict:
+    return {
+        "status": "skipped" if reason != "no_variants" else "no_variants",
+        "reason": None if reason == "no_variants" else reason,
+        "note": report_text.SENSITIVITY_NOTE,
+        "callout": None,
+        "tested": 0,
+        "holds": None,
+        "changed_verdicts": 0,
+        "changed_states": 0,
+        "sentence": report_text.SENSITIVITY_SKIPPED[reason],
+        "variants": [],
+    }
+
+
 def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         frame: pd.DataFrame | None = None, clean_stats: dict | None = None,
         progress=None, sample_weight: np.ndarray | None = None,
         drop_features: tuple[str, ...] = (), with_influence: bool = True,
-        seed_override: int | None = None) -> dict:
+        seed_override: int | None = None, age_band_width: int = AGE_BAND_WIDTH,
+        with_stress: bool = True, with_sensitivity: bool = True) -> dict:
     """Analyse a dataset. `frame`, when given, is already parsed and cleaned by
     the caller; `progress(index)` is called at each of the five engine stages.
 
@@ -195,6 +487,8 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         clean_stats = None
     if clean_stats is None:
         frame, clean_stats = parsing.clean(frame)
+    frame = frame.copy()
+    base_frame = frame.copy()
     step(2)
 
     age_col = next(
@@ -202,12 +496,13 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         None,
     )
     age_applied = bool(age_col and confirmations.get("age_banding"))
+    width = age_band_width if age_band_width > 0 else AGE_BAND_WIDTH
     if age_applied:
-        start = int(frame[age_col].min()) // 10 * 10
-        edges = list(range(start, int(frame[age_col].max()) + 11, 10))
-        labels = [f"{a}-{b - 1}" for a, b in zip(edges[:-1], edges[1:])]
+        start = int(frame[age_col].min()) // width * width
+        edges = list(range(start, int(frame[age_col].max()) + width + 1, width))
+        band_labels = [f"{a}-{b - 1}" for a, b in zip(edges[:-1], edges[1:])]
         frame[age_col] = pd.cut(frame[age_col], bins=edges, right=False,
-                                labels=labels).astype(str)
+                                labels=band_labels).astype(str)
 
     detected = (parsing.detect(frame)
                 if not all(k in confirmations for k in ("outcome", "positive", "group"))
@@ -306,8 +601,10 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
 
     rates_h = {label: float(y[groups == label].mean()) for label in labels}
     rates_m = {label: float(oof_labels[groups == label].mean()) for label in labels}
-    ratio_h = min(rates_h.values()) / max(rates_h.values())
-    ratio_m = min(rates_m.values()) / max(rates_m.values())
+    ratio_h = (min(rates_h.values()) / max(rates_h.values())
+               if max(rates_h.values()) > 0 else 0.0)
+    ratio_m = (min(rates_m.values()) / max(rates_m.values())
+               if max(rates_m.values()) > 0 else 0.0)
     dpd_h = max(rates_h.values()) - min(rates_h.values())
     dpd_m = max(rates_m.values()) - min(rates_m.values())
     amplification = dpd_m - dpd_h
@@ -515,4 +812,98 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         "privacy_line": report_text.PRIVACY_LINE,
         "disclaimer": report_text.DISCLAIMER,
     }
+
+    result["stress"] = (
+        _stress(seed, y, groups, labels, oof_labels, positive, overall, checks,
+                rates_h, positive_counts, group_counts, rate_hws)
+        if with_stress else None
+    )
+
+    if not with_sensitivity:
+        result["definition_sensitivity"] = None
+    else:
+        specs = _sensitivity_specs(frame, outcome_col, positive, age_applied, age_col)
+        if len(frame) > SENSITIVITY_MAX_ROWS:
+            result["definition_sensitivity"] = _sensitivity_skip("file_too_large")
+        elif not specs:
+            result["definition_sensitivity"] = _sensitivity_skip("no_variants")
+        else:
+            primary_states = {check["code"]: check["state"] for check in checks}
+            base_conf = {**confirmations, "outcome": outcome_col, "positive": positive,
+                         "group": group_col, "age_banding": age_applied}
+            variants = []
+            for spec in specs:
+                try:
+                    if spec["kind"] == "positive_label":
+                        alternative = spec["alternative"]
+                        variant = run(
+                            raw, dataset_name,
+                            confirmations={**base_conf, "positive": alternative},
+                            frame=base_frame, clean_stats=clean_stats,
+                            with_influence=False, with_stress=False,
+                            with_sensitivity=False, seed_override=seed,
+                            age_band_width=width)
+                        label = report_text.sensitivity_variant_label(
+                            "positive_label", alternative=alternative)
+                        description = report_text.sensitivity_variant_description(
+                            "positive_label", outcome_col, positive,
+                            alternative=alternative)
+                        definition = {"positive_value": alternative}
+                    else:
+                        variant_width = spec["width"]
+                        variant = run(
+                            raw, dataset_name, confirmations=base_conf,
+                            frame=base_frame, clean_stats=clean_stats,
+                            with_influence=False, with_stress=False,
+                            with_sensitivity=False, seed_override=seed,
+                            age_band_width=variant_width)
+                        label = report_text.sensitivity_variant_label(
+                            "wider_age_bands", width=variant_width)
+                        description = report_text.sensitivity_variant_description(
+                            "wider_age_bands", age_col, positive, width=variant_width)
+                        definition = {"age_band_width": variant_width}
+                except Exception:
+                    logger.exception("Definition sensitivity variant failed; skipping it")
+                    continue
+                variant_states = {check["code"]: check["state"]
+                                  for check in variant["checks"]}
+                changed = [
+                    {"code": code, "from": primary_states[code],
+                     "to": variant_states.get(code)}
+                    for code in verdict_mod.ORDER
+                    if primary_states[code] != variant_states.get(code)
+                ]
+                variants.append({
+                    "kind": spec["kind"],
+                    "label": label,
+                    "description": description,
+                    "definition": definition,
+                    "verdict": variant["verdict"],
+                    "same_verdict": variant["verdict"] == overall,
+                    "states": variant_states,
+                    "changed_checks": changed,
+                    "sentence": report_text.sensitivity_variant_sentence(
+                        label, variant["verdict"], overall, changed),
+                })
+            if not variants:
+                result["definition_sensitivity"] = _sensitivity_skip("unavailable")
+            else:
+                tested = len(variants)
+                holds = all(variant["same_verdict"] for variant in variants)
+                changed_verdicts = sum(1 for v in variants if not v["same_verdict"])
+                changed_states = sum(1 for v in variants if v["changed_checks"])
+                result["definition_sensitivity"] = {
+                    "status": "tested",
+                    "reason": None,
+                    "note": report_text.SENSITIVITY_NOTE,
+                    "callout": (report_text.SENSITIVITY_CALLOUT
+                                if changed_verdicts > 0 else None),
+                    "tested": tested,
+                    "holds": holds,
+                    "changed_verdicts": changed_verdicts,
+                    "changed_states": changed_states,
+                    "sentence": report_text.sensitivity_sentence(
+                        tested, holds, changed_verdicts, changed_states),
+                    "variants": variants,
+                }
     return result

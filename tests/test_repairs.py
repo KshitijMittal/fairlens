@@ -47,6 +47,8 @@ def test_all_three_reuse_the_parent_seed_and_skip_shap(loans_result, loan_repair
     for row in rows:
         assert row["payload"]["seed"] == loans_result["seed"]
         assert row["payload"]["influence"]["reason"] == "skipped"
+        assert row["payload"]["stress"] is None
+        assert row["payload"]["definition_sensitivity"] is None
 
 
 def test_reweigh_adds_one_column_and_keeps_every_row(loans_result, loan_repairs):

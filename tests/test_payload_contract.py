@@ -24,6 +24,8 @@ def test_line_endings_do_not_change_the_seed_or_result():
     assert lf["seed"] == crlf["seed"]
     assert lf["verdict"] == crlf["verdict"]
     assert [c["value"] for c in lf["checks"]] == [c["value"] for c in crlf["checks"]]
+    assert lf["stress"] == crlf["stress"]
+    assert lf["definition_sensitivity"] == crlf["definition_sensitivity"]
 
 
 def test_precision_and_recall_are_different_metrics(loans_result):
