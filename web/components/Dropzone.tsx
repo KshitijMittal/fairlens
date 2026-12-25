@@ -122,17 +122,19 @@ export default function Dropzone({
         />
         )}
         <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
+          className="dropzone__icon"
+          width="44"
+          height="44"
+          viewBox="0 0 44 44"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.25"
+          strokeWidth="1.4"
           aria-hidden="true"
         >
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-          <polyline points="17 8 12 3 7 8" />
-          <line x1="12" y1="3" x2="12" y2="15" />
+          <circle cx="22" cy="22" r="17" opacity="0.32" />
+          <circle cx="22" cy="22" r="11.5" strokeDasharray="2.5 4" />
+          <path d="M22 28V15" strokeLinecap="round" />
+          <path d="M16.5 20.5 22 15l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
         <p className="title">Drop a CSV or XLSX file here, or click to browse</p>
         <p className="hint">{hint ?? `Maximum ${maxSizeMB} MB`}</p>

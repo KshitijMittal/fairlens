@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+
+import AnalyseLink from "@/components/AnalyseLink";
 import { useCallback, useEffect, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
@@ -31,7 +33,6 @@ export default function HistoryPage() {
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [includeSamples, setIncludeSamples] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [deleting, setDeleting] = useState<HistoryRow | null>(null);
@@ -47,7 +48,7 @@ export default function HistoryPage() {
     }
     try {
       const res = await fetch(
-        `/api/v1/analyses?limit=${PAGE_SIZE}&offset=${offset}&include_samples=${includeSamples}`,
+        `/api/v1/analyses?limit=${PAGE_SIZE}&offset=${offset}`,
         { credentials: "include", cache: "no-store" },
       );
       if (res.status === 401) {
@@ -69,7 +70,7 @@ export default function HistoryPage() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [includeSamples]);
+  }, []);
 
   useEffect(() => {
     if (authLoading) return;
@@ -106,43 +107,36 @@ export default function HistoryPage() {
 
   if (!authLoading && !user) {
     return (
-      <main className="page shell">
-        <h1>History</h1>
-        <p className="page__sub muted">Sign in to see the analyses attached to your account.</p>
-        <button type="button" className="btn btn--primary" onClick={() => openAuth("signin")}>
-          Sign in
-        </button>
+      <main className="page page--history">
+        <header className="page-band">
+          <div className="shell">
+            <p className="label">Workspace</p>
+            <h1>History</h1>
+            <p className="page__sub">Sign in to see the analyses attached to your account.</p>
+          </div>
+        </header>
+        <div className="shell page-body">
+          <button type="button" className="btn btn--primary" onClick={() => openAuth("signin")}>
+            Sign in
+          </button>
+        </div>
       </main>
     );
   }
 
   return (
-    <main className="page shell">
-      <div className="page__head">
-        <div>
+    <main className="page page--history">
+      <header className="page-band">
+        <div className="shell">
+          <p className="label">Workspace</p>
           <h1>History</h1>
-          <p className="page__sub muted">
+          <p className="page__sub">
             Every analysis this account has run, newest first.
           </p>
         </div>
-        <div className="history__filter">
-          <button
-            type="button"
-            className="btn btn--secondary"
-            aria-pressed={!includeSamples}
-            onClick={() => setIncludeSamples((value) => !value)}
-          >
-            {includeSamples ? "Hide samples" : "Show samples"}
-          </button>
-        </div>
-      </div>
+      </header>
 
-      {!includeSamples && (
-        <p className="small muted" data-testid="samples-filtered-note">
-          Samples are hidden. Show samples to bring them back.
-        </p>
-      )}
-
+      <div className="shell page-body">
       {error && (
         <p className="notice notice--mark" role="alert">
           {error}{" "}
@@ -163,7 +157,7 @@ export default function HistoryPage() {
           <p className="muted">You have not run an analysis yet.</p>
           <div className="empty-state__actions">
             <Link href="/#samples" className="btn btn--secondary">Run a sample</Link>
-            <Link href="/#analyse" className="btn btn--primary">Upload a file</Link>
+            <AnalyseLink className="btn btn--primary">Upload a file</AnalyseLink>
           </div>
         </div>
       ) : (
@@ -223,6 +217,7 @@ export default function HistoryPage() {
           )}
         </>
       )}
+      </div>
 
       {deleting && (
         <dialog open className="confirm-dialog" aria-labelledby="delete-analysis-title">

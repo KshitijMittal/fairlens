@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
+import AuthShell from "@/components/AuthShell";
 import PasswordField, { passwordProblems } from "@/components/PasswordField";
 import StatusMark from "@/components/StatusMark";
 import { apiError } from "@/lib/apiError";
@@ -46,7 +47,7 @@ export default function ResetPage() {
 
   if (sentTo || changed) {
     return (
-      <main className="auth">
+      <AuthShell>
         <div className="status" role="status" aria-live="polite">
           <StatusMark state="ok" />
           <h1>{changed ? "Password changed" : "Check your email"}</h1>
@@ -77,14 +78,14 @@ export default function ResetPage() {
         <p className="auth-foot" style={{ textAlign: "center" }}>
           <Link href="/login">Back to sign in</Link>
         </p>
-      </main>
+      </AuthShell>
     );
   }
 
   const confirming = Boolean(token);
 
   return (
-    <main className="auth">
+    <AuthShell>
       <h1>{confirming ? "Choose a new password" : "Reset your password"}</h1>
       <p className="auth__sub">
         {confirming
@@ -146,6 +147,6 @@ export default function ResetPage() {
       <p className="auth-foot">
         <Link href="/login">Back to sign in</Link>
       </p>
-    </main>
+    </AuthShell>
   );
 }

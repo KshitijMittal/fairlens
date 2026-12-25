@@ -38,6 +38,7 @@ export default function SampleRunButton({ slug, label }: { slug: string; label: 
         className="btn btn--primary"
       >
         {busy ? "Running…" : label}
+        <span className="btn__arrow" aria-hidden="true">{"\u2192"}</span>
       </button>
       {error && <p className="notice" style={{ marginTop: 12 }}>{error}</p>}
     </div>

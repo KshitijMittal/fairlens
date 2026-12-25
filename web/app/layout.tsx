@@ -2,7 +2,11 @@ import { cookies } from "next/headers";
 import localFont from "next/font/local";
 
 import AuthProvider from "@/components/AuthProvider";
+import Footer from "@/components/Footer";
 import Header from "@/components/Header";
+import Navigation from "@/components/Navigation";
+import OnboardingCard from "@/components/OnboardingCard";
+import { ScrollProgress } from "@/components/landing/Interactive";
 import "./globals.css";
 
 // Geist Sans is a variable font: one file covers 400, 500 and 600 (UI_UX 3.1).
@@ -19,6 +23,7 @@ const mono = localFont({
 
 export const metadata = {
   title: "FairLens",
+  description: "Pre-flight bias check for training data.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -28,9 +33,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" data-theme={resolved} className={`${sans.variable} ${mono.variable}`}>
       <body>
+        <ScrollProgress />
+        <Navigation />
         <AuthProvider>
           <Header />
           {children}
+          <Footer />
+          <OnboardingCard />
         </AuthProvider>
       </body>
     </html>

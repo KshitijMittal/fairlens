@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CSSProperties } from "react";
 
 import { type Analysis, type Check, type DefinitionSensitivity, type GroupRow, type Stress, STATE,
@@ -26,8 +27,7 @@ function Section({ id, index, title, children }: {
 }) {
   return (
     <section id={id} className="section-anchor" style={{ "--index": index } as CSSProperties}>
-      <p className="label">{pad(index)}</p>
-      <h2 style={{ marginTop: 8, marginBottom: 16 }}>{title}</h2>
+      <h2 data-index={pad(index)} style={{ marginTop: 0, marginBottom: 16 }}>{title}</h2>
       {children}
     </section>
   );
@@ -52,9 +52,7 @@ function Kpi({ result }: { result: Analysis }) {
       {figures.map((figure) => (
         <div key={figure.label}>
           <p className="kpi__value">{figure.value}</p>
-          <p className="kpi__label" style={{ color: `var(--${result.verdict})` }}>
-            {figure.label}
-          </p>
+          <p className="kpi__label">{figure.label}</p>
         </div>
       ))}
     </div>
@@ -70,7 +68,6 @@ function Verdict({ result }: { result: Analysis }) {
       className="verdict"
       data-testid="verdict-banner"
       data-verdict={state}
-      style={{ background: `var(--${state}-tint)` }}
     >
       <p className="verdict__head">
         <span className={`chip chip--${state}`}>
@@ -133,7 +130,7 @@ function Chart({ result }: { result: Analysis }) {
 
   return (
     <figure style={{ margin: 0 }}>
-      <div className="chart-scroll">
+      <div className="chart-scroll" tabIndex={0} role="group" aria-label="Selection rate chart, scrollable">
         <svg viewBox={`0 0 760 ${height}`} role="img" aria-labelledby="fl-chart-title"
           style={{ width: "100%", height: "auto", display: "block" }}>
         <title id="fl-chart-title">Selection rate by group, recorded and model</title>
@@ -143,7 +140,7 @@ function Chart({ result }: { result: Analysis }) {
             <line x1={x(tick / 100)} x2={x(tick / 100)} y1={22} y2={height - 8}
               style={{ stroke: "var(--hairline)", strokeWidth: 1 }} />
             <text x={x(tick / 100)} y={14} textAnchor="middle"
-              style={{ fill: "var(--ink-faint)", fontSize: 12 }}>
+              style={{ fill: "var(--ink-faint)", fontSize: 11, fontFamily: "var(--font-mono)" }}>
               {tick}%
             </text>
           </g>
@@ -162,8 +159,7 @@ function Chart({ result }: { result: Analysis }) {
               ))}
               {row.label === least && result.verdict !== "pass" && (
                 <text x={0} y={y + 14 + lines.length * 19}
-                  style={{ fill: "var(--ink-muted)", fontSize: 12, letterSpacing: "0.06em",
-                    textTransform: "uppercase" }}>
+                  style={{ fill: "var(--ink-faint)", fontSize: 11.5 }}>
                   least selected
                 </text>
               )}
@@ -225,8 +221,8 @@ function Bar({ rate, y, kind, delay }: { rate: number; y: number; kind: "recorde
   return (
     <rect className="chart-bar" x={170} y={y} width={width} height={14}
       style={{
-        fill: kind === "recorded" ? "var(--ink)" : "none",
-        stroke: kind === "model" ? "var(--ink-faint)" : "none",
+        fill: kind === "recorded" ? "var(--ink)" : "var(--accent-tint)",
+        stroke: kind === "model" ? "var(--accent)" : "none",
         strokeWidth: kind === "model" ? 1.5 : 0,
         animationDelay: `${delay * 60}ms`,
       }} />
@@ -239,7 +235,7 @@ function Interval({ row, y, x, kind }: { row: GroupRow; y: number; x: (rate: num
   const [low, high] = row.interval;
   const centre = y + 7;
   return (
-    <g style={{ stroke: "var(--ink-muted)", strokeWidth: 1 }}>
+    <g style={{ stroke: kind === "model" ? "var(--accent)" : "var(--ink-muted)", strokeWidth: 1 }}>
       <line x1={x(low)} x2={x(high)} y1={centre} y2={centre}
         strokeDasharray={kind === "model" ? "3 3" : undefined} />
       <line x1={x(low)} x2={x(low)} y1={centre - 6} y2={centre + 6} />
@@ -385,9 +381,20 @@ export default function Report({ result, viewer = false, token }: {
     <main className="report" data-viewer={viewer || undefined}>
       <div className="report__main">
         {viewer && (
-          <p className="shared-banner small" data-testid="shared-banner">
-            Shared view — read only
-          </p>
+          <div className="shared-head">
+            <Link href="/" className="shared-brand">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="16" cy="16" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.5" opacity="0.45" />
+                <path d="M16 3v6M16 23v6M3 16h6M23 16h6" stroke="currentColor" strokeWidth="1.5" />
+                <circle cx="16" cy="16" r="2.2" fill="currentColor" />
+              </svg>
+              FairLens <span>pre-flight</span>
+            </Link>
+            <p className="shared-banner small" data-testid="shared-banner">
+              Shared view - read only
+            </p>
+          </div>
         )}
         <p className="small muted">
           {result.dataset.name} · {result.dataset.rows.toLocaleString("en-US")} rows · {created}

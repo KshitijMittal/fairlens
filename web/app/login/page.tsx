@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 
 import AuthForm from "@/components/AuthForm";
+import AuthShell from "@/components/AuthShell";
 
 export default function LoginPage() {
   const router = useRouter();
 
   return (
-    <main className="auth">
+    <AuthShell>
       <h1>Sign in</h1>
       <p className="auth__sub">Use your email and password.</p>
       <AuthForm
@@ -19,6 +20,6 @@ export default function LoginPage() {
         }}
         onSwitch={() => router.push("/signup")}
       />
-    </main>
+    </AuthShell>
   );
 }

@@ -30,6 +30,21 @@ export const HEADLINES: Record<Verdict, string> = {
   pass: "All five checks passed.",
 };
 
+export async function seedProfile(
+  page: Page,
+  data: Record<string, string> = {},
+): Promise<void> {
+  const res = await page.request.post("/api/v1/account/profile", {
+    data: {
+      display_name: "E2E Tester",
+      job_role: "data_scientist",
+      use_case: "dataset_review",
+      ...data,
+    },
+  });
+  expect(res.ok()).toBeTruthy();
+}
+
 export async function createRun(page: Page, verdict: Verdict,
                                 extra: Record<string, string | boolean> = {}): Promise<{ id: string }> {
   const email = `e2e-${verdict}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
@@ -37,6 +52,7 @@ export async function createRun(page: Page, verdict: Verdict,
     data: { email, password: "Correct-horse-1" },
   });
   expect(signup.ok()).toBeTruthy();
+  await seedProfile(page);
 
   const { file, confirmations } = FIXTURES[verdict];
   const absolute = path.join(__dirname, file);

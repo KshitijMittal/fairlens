@@ -1,12 +1,15 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
+import { seedProfile } from "./run";
+
 test("drop -> confirm -> run -> report, with the URL changing only on result", async ({ page }) => {
   const email = `e2e-${Date.now()}@example.com`;
   const signup = await page.request.post("/api/v1/auth/signup", {
     data: { email, password: "Correct-horse-1" },
   });
   expect(signup.ok()).toBeTruthy();
+  await seedProfile(page);
 
   await page.goto("/");
   const input = page.locator('input[type="file"]');
@@ -29,6 +32,7 @@ test("a problem response is shown as its sentence", async ({ page }) => {
     data: { email, password: "Correct-horse-1" },
   });
   expect(signup.ok()).toBeTruthy();
+  await seedProfile(page);
 
   await page.route("**/api/v1/analyses/inspect", (route) =>
     route.fulfill({

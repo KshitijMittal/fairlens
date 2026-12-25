@@ -34,6 +34,7 @@ test("a share link opens signed out with the same figures and revokes immediatel
   await expect(viewer.getByTestId("verdict-headline")).toHaveText(ownerHeadline ?? "");
   await expect(viewer.getByTestId("figure-C1")).toHaveText(ownerC1 ?? "");
   await expect(viewer.locator(".appbar")).toHaveCount(0);
+  await expect(viewer.getByTestId("site-footer")).toHaveCount(0);
   await expect(viewer.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
   await expect(viewer.getByTestId("repair-run")).toHaveCount(0);
 

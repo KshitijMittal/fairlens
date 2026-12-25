@@ -166,10 +166,10 @@ export interface Analysis {
 }
 
 export const STATE: Record<VerdictState, { word: string; glyph: string }> = {
-  fail: { word: "FAIL", glyph: "✕" },
+  fail: { word: "FAIL", glyph: "\u2715" },
   warn: { word: "WARN", glyph: "!" },
   inconclusive: { word: "INCONCLUSIVE", glyph: "?" },
-  pass: { word: "PASS", glyph: "✓" },
+  pass: { word: "PASS", glyph: "\u2713" },
 };
 
 export const DISPLAY_GROUPS: Record<string, string> = {

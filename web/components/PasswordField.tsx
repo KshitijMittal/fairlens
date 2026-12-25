@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import PasswordInput from "@/components/PasswordInput";
+
 type Rule = { key: string; test: (value: string) => boolean; message: string };
 
 // Keep in step with backend/app/auth/security.py.
@@ -41,18 +43,14 @@ export default function PasswordField({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
+      <PasswordInput
         id={id}
-        type="password"
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={onChange}
         onBlur={() => setTouched(true)}
-        required
-        maxLength={128}
         autoComplete={autoComplete}
-        aria-invalid={showProblems || undefined}
-        aria-describedby={`${id}-rules`}
-        className="input"
+        invalid={showProblems}
+        describedBy={`${id}-rules`}
       />
       <div id={`${id}-rules`} aria-live="polite" style={{ minHeight: 18 }}>
         {showHint && <p className="hint faint">{HINT}</p>}

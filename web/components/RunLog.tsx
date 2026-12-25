@@ -154,7 +154,7 @@ export default function RunLog({
       <div className="stepper__track" aria-hidden="true">
         <div
           className="stepper__fill"
-          style={{ width: `${(Math.max(current - 1, 0) / STAGES.length) * 100}%` }}
+          style={{ transform: `scaleX(${Math.max(current - 1, 0) / STAGES.length})` }}
         />
       </div>
 

@@ -5,7 +5,18 @@ import { useRouter } from "next/navigation";
 
 import { useAuth } from "@/components/AuthProvider";
 import PasswordField, { passwordProblems } from "@/components/PasswordField";
+import PasswordInput from "@/components/PasswordInput";
 import { apiError } from "@/lib/apiError";
+import {
+  EMPTY_PROFILE,
+  EXPERIENCE_OPTIONS,
+  profileFromAccount,
+  ROLE_OPTIONS,
+  SECTOR_OPTIONS,
+  TEAM_SIZE_OPTIONS,
+  USE_CASE_OPTIONS,
+  type ProfileFields,
+} from "@/lib/profile";
 
 type ThemePref = "system" | "light" | "dark";
 
@@ -13,7 +24,15 @@ interface Account {
   id: string;
   email: string;
   display_name: string | null;
+  job_title: string | null;
+  job_role: string | null;
+  organisation: string | null;
+  sector: string | null;
+  team_size: string | null;
+  use_case: string | null;
+  experience_level: string | null;
   has_password: boolean;
+  sign_in_method: "email_password" | "google";
   counts: {
     sessions: number;
     tokens: number;
@@ -52,8 +71,15 @@ export default function AccountPage() {
   const [accountError, setAccountError] = useState<string | null>(null);
   const [themePref, setThemePref] = useState<ThemePref>("system");
 
+  const [profile, setProfile] = useState<ProfileFields>(EMPTY_PROFILE);
+  const [savedProfile, setSavedProfile] = useState<ProfileFields>(EMPTY_PROFILE);
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [profileMessage, setProfileMessage] = useState<string | null>(null);
+
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordSubmitted, setPasswordSubmitted] = useState(false);
   const [passwordBusy, setPasswordBusy] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
@@ -80,7 +106,11 @@ export default function AccountPage() {
           setAccountError(apiError(body, res.status));
           return;
         }
-        setAccount(body);
+        const loaded = body as Account;
+        const fields = profileFromAccount(loaded);
+        setAccount(loaded);
+        setProfile(fields);
+        setSavedProfile(fields);
       })
       .catch(() => {
         if (live) setAccountError("Your account details could not be loaded. Check your connection.");
@@ -94,12 +124,65 @@ export default function AccountPage() {
     router.refresh();
   }
 
+  function setField(key: keyof ProfileFields, value: string) {
+    setProfile((current) => ({ ...current, [key]: value }));
+    setProfileMessage(null);
+    setProfileError(null);
+  }
+
+  async function saveProfile(event: React.FormEvent) {
+    event.preventDefault();
+    setProfileBusy(true);
+    setProfileError(null);
+    setProfileMessage(null);
+    try {
+      const res = await fetch("/api/v1/account/profile", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(profile),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setProfileError(apiError(body, res.status));
+        return;
+      }
+      const saved: ProfileFields = {
+        display_name: body?.display_name ?? "",
+        job_title: body?.job_title ?? "",
+        job_role: body?.job_role ?? "",
+        organisation: body?.organisation ?? "",
+        sector: body?.sector ?? "",
+        team_size: body?.team_size ?? "",
+        use_case: body?.use_case ?? "",
+        experience_level: body?.experience_level ?? "",
+      };
+      setProfile(saved);
+      setSavedProfile(saved);
+      setAccount((current) => (current ? { ...current, ...saved } : current));
+      setProfileMessage(body?.message ?? "Account details saved.");
+      await refresh();
+    } catch {
+      setProfileError("Your details could not be saved. Check your connection.");
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
   async function changePassword(event: React.FormEvent) {
     event.preventDefault();
     setPasswordError(null);
     setPasswordMessage(null);
     setPasswordSubmitted(true);
     if (passwordProblems(newPassword).length > 0) return;
+    if (newPassword === currentPassword) {
+      setPasswordError("New password must be different from your current password.");
+      return;
+    }
+    if (confirmPassword !== newPassword) {
+      setPasswordError("The new passwords do not match.");
+      return;
+    }
     setPasswordBusy(true);
     try {
       const res = await fetch("/api/v1/account/password", {
@@ -116,6 +199,7 @@ export default function AccountPage() {
       setPasswordMessage(body?.message ?? "Password changed. Other sessions have been signed out.");
       setCurrentPassword("");
       setNewPassword("");
+      setConfirmPassword("");
       setPasswordSubmitted(false);
     } catch {
       setPasswordError("The password could not be changed. Check your connection.");
@@ -152,173 +236,390 @@ export default function AccountPage() {
 
   if (!authLoading && !user) {
     return (
-      <main className="page shell">
-        <h1>Account</h1>
-        <p className="page__sub muted">Sign in to manage your account.</p>
-        <button type="button" className="btn btn--primary" onClick={() => openAuth("signin")}>
-          Sign in
-        </button>
+      <main className="page page--account account">
+        <header className="page-band">
+          <div className="shell">
+            <p className="label">Workspace</p>
+            <h1>Account</h1>
+            <p className="page__sub">Sign in to manage your account.</p>
+          </div>
+        </header>
+        <div className="shell page-body">
+          <button type="button" className="btn btn--primary" onClick={() => openAuth("signin")}>
+            Sign in
+          </button>
+        </div>
       </main>
     );
   }
 
   if (authLoading) {
     return (
-      <main className="page shell">
-        <h1>Account</h1>
-        <p className="muted" style={{ marginTop: 12 }}>Checking your session.</p>
+      <main className="page page--account account">
+        <header className="page-band">
+          <div className="shell">
+            <p className="label">Workspace</p>
+            <h1>Account</h1>
+            <p className="page__sub">Checking your session.</p>
+          </div>
+        </header>
       </main>
     );
   }
 
   const canDelete = phrase.trim().toLowerCase() === DELETE_PHRASE;
+  const profileDirty = (Object.keys(profile) as (keyof ProfileFields)[]).some(
+    (key) => profile[key].trim() !== savedProfile[key],
+  );
+  const signInMethod = account
+    ? account.sign_in_method === "email_password" ? "Email and password" : "Google"
+    : "Loading.";
+  const sameAsCurrent = currentPassword.length > 0 && newPassword === currentPassword;
+  const passwordsMatch = confirmPassword.length > 0 && confirmPassword === newPassword;
+  const showConfirmProblem =
+    (confirmPassword.length > 0 || passwordSubmitted) && confirmPassword !== newPassword;
+  const canChangePassword =
+    currentPassword.length > 0 &&
+    passwordProblems(newPassword).length === 0 &&
+    !sameAsCurrent &&
+    passwordsMatch &&
+    !passwordBusy;
 
   return (
-    <main className="page shell account">
-      <h1>Account</h1>
-      <p className="page__sub muted">Your identity, appearance and data on FairLens.</p>
+    <main className="page page--account account">
+      <header className="page-band">
+        <div className="shell">
+          <p className="label">Workspace</p>
+          <h1>Account</h1>
+          <p className="page__sub">Your details, sign-in, appearance and data on FairLens.</p>
+        </div>
+      </header>
 
+      <div className="shell account__grid">
       <section className="account__section">
-        <h2>Sign-in</h2>
-        <div className="account__panel">
-          <p><strong>{account?.display_name || user?.display_name || "Account"}</strong></p>
-          <p className="muted">{account?.email || user?.email}</p>
-          <p className="small muted" style={{ marginTop: 8 }}>
-            How you sign in:{" "}
-            <span data-testid="signin-method">
-              {account ? (account.has_password ? "Email and password" : "Google") : "Loading."}
-            </span>
-          </p>
+        <h2>Account details</h2>
+        <div className="account__panel account__details">
+          {accountError && (
+            <p className="notice notice--mark" role="alert">{accountError}</p>
+          )}
+
+          <form className="form account__profile" onSubmit={saveProfile}>
+            <div className="account__details-grid">
+              <div className="field">
+                <label htmlFor="account-display-name">Display name</label>
+                <input
+                  id="account-display-name"
+                  className="input"
+                  value={profile.display_name}
+                  onChange={(event) => setField("display_name", event.target.value)}
+                  maxLength={100}
+                  autoComplete="name"
+                  disabled={!account || profileBusy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="account-job-title">Job title</label>
+                <input
+                  id="account-job-title"
+                  className="input"
+                  value={profile.job_title}
+                  onChange={(event) => setField("job_title", event.target.value)}
+                  maxLength={80}
+                  autoComplete="organization-title"
+                  disabled={!account || profileBusy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="account-role">Role</label>
+                <select
+                  id="account-role"
+                  className="select"
+                  value={profile.job_role}
+                  onChange={(event) => setField("job_role", event.target.value)}
+                  disabled={!account || profileBusy}
+                >
+                  {ROLE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="account-organisation">Organisation</label>
+                <input
+                  id="account-organisation"
+                  className="input"
+                  value={profile.organisation}
+                  onChange={(event) => setField("organisation", event.target.value)}
+                  maxLength={120}
+                  autoComplete="organization"
+                  disabled={!account || profileBusy}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="account-sector">Sector</label>
+                <select
+                  id="account-sector"
+                  className="select"
+                  value={profile.sector}
+                  onChange={(event) => setField("sector", event.target.value)}
+                  disabled={!account || profileBusy}
+                >
+                  {SECTOR_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="account-team-size">Team size</label>
+                <select
+                  id="account-team-size"
+                  className="select"
+                  value={profile.team_size}
+                  onChange={(event) => setField("team_size", event.target.value)}
+                  disabled={!account || profileBusy}
+                >
+                  {TEAM_SIZE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="account-use-case">Primary use</label>
+                <select
+                  id="account-use-case"
+                  className="select"
+                  value={profile.use_case}
+                  onChange={(event) => setField("use_case", event.target.value)}
+                  disabled={!account || profileBusy}
+                >
+                  {USE_CASE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="account-experience">Experience with fairness</label>
+                <select
+                  id="account-experience"
+                  className="select"
+                  value={profile.experience_level}
+                  onChange={(event) => setField("experience_level", event.target.value)}
+                  disabled={!account || profileBusy}
+                >
+                  {EXPERIENCE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="account-email">Email address</label>
+                <input
+                  id="account-email"
+                  className="input"
+                  value={account?.email ?? user?.email ?? ""}
+                  readOnly
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="sign-in-method">Sign-in method</label>
+                <input
+                  id="sign-in-method"
+                  className="input"
+                  data-testid="signin-method"
+                  value={signInMethod}
+                  readOnly
+                />
+              </div>
+            </div>
+
+            {profileError && (
+              <p className="notice notice--mark" role="alert">{profileError}</p>
+            )}
+            {profileMessage && (
+              <p className="notice notice--success" role="status">{profileMessage}</p>
+            )}
+            <div className="account__actions">
+              <button
+                type="submit"
+                className="btn btn--primary"
+                disabled={!account || !profileDirty || profileBusy}
+              >
+                {profileBusy ? "Saving." : "Save details"}
+              </button>
+            </div>
+            <p className="small muted">
+              Stored with your account and removed when you delete it. These details are never
+              sent with a file or used in an analysis.
+            </p>
+          </form>
+
+          {account?.has_password && (
+            <>
+              <div className="account__divider" />
+              <div className="account__subhead">
+                <h3>Change password</h3>
+                <p className="small muted">
+                  Updating it signs out every other session but keeps you signed in here.
+                </p>
+              </div>
+              <form className="form" onSubmit={changePassword}>
+                <div className="field">
+                  <label htmlFor="current-password">Current password</label>
+                  <PasswordInput
+                    id="current-password"
+                    value={currentPassword}
+                    onChange={setCurrentPassword}
+                    autoComplete="current-password"
+                    disabled={passwordBusy}
+                  />
+                </div>
+                <PasswordField
+                  id="new-password"
+                  label="New password"
+                  value={newPassword}
+                  onChange={setNewPassword}
+                  submitted={passwordSubmitted}
+                  autoComplete="new-password"
+                />
+                {sameAsCurrent && (
+                  <p className="hint hint--problem" role="alert">
+                    New password must be different from your current password.
+                  </p>
+                )}
+                <div className="field">
+                  <label htmlFor="confirm-password">Confirm new password</label>
+                  <PasswordInput
+                    id="confirm-password"
+                    value={confirmPassword}
+                    onChange={setConfirmPassword}
+                    autoComplete="new-password"
+                    invalid={showConfirmProblem}
+                    describedBy="confirm-password-hint"
+                    disabled={passwordBusy}
+                  />
+                  <div id="confirm-password-hint" aria-live="polite" style={{ minHeight: 18 }}>
+                    {showConfirmProblem && (
+                      <p className="hint hint--problem">
+                        {confirmPassword.length === 0
+                          ? "Confirm your new password."
+                          : "The new passwords do not match."}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {passwordError && (
+                  <p className="notice notice--mark" role="alert">{passwordError}</p>
+                )}
+                {passwordMessage && (
+                  <p className="notice notice--success" role="status">{passwordMessage}</p>
+                )}
+                <div>
+                  <button type="submit" className="btn btn--primary" disabled={!canChangePassword}>
+                    {passwordBusy ? "Changing password." : "Change password"}
+                  </button>
+                </div>
+                <p className="small muted">
+                  Your current password is required. After 5 incorrect attempts, password changes
+                  are locked until the next hour. Changing your password signs out every other session.
+                </p>
+              </form>
+            </>
+          )}
+
+          {account && !account.has_password && (
+            <>
+              <div className="account__divider" />
+              <p className="small muted">
+                You sign in with Google. Password changes are not available for this account.
+              </p>
+            </>
+          )}
         </div>
       </section>
 
-      <section className="account__section">
-        <h2>Appearance</h2>
-        <fieldset className="account__theme" aria-label="Appearance">
-          <legend className="field-label">Appearance</legend>
-          <div className="account__theme-options">
-            {(["system", "light", "dark"] as ThemePref[]).map((value) => (
-              <label key={value} className="account__theme-option">
+      <div className="account__side">
+        <section className="account__section">
+          <h2>Appearance</h2>
+          <fieldset className="account__theme" aria-label="Appearance">
+            <legend className="field-label">Appearance</legend>
+            <div className="account__theme-options">
+              {(["system", "light", "dark"] as ThemePref[]).map((value) => (
+                <label key={value} className="account__theme-option">
+                  <input
+                    type="radio"
+                    name="theme"
+                    value={value}
+                    checked={themePref === value}
+                    onChange={() => changeTheme(value)}
+                  />
+                  <span>{value === "system" ? "System" : value === "light" ? "Light" : "Dark"}</span>
+                </label>
+              ))}
+            </div>
+            <p className="small muted">
+              System follows your device. The choice is stored in a cookie and applies to every page.
+            </p>
+          </fieldset>
+        </section>
+
+        {account && (
+          <section className="account__section">
+            <h2>Delete account</h2>
+            <div className="account__panel account__danger">
+              <p>Deleting your account permanently removes everything it holds:</p>
+              <ul className="account__counts" data-testid="delete-counts">
+                <li>{count(account.counts.analyses, "analysis", "analyses")}</li>
+                <li>{count(account.counts.shares, "share link", "share links")}</li>
+                <li>{count(account.counts.chats, "chat message", "chat messages")}</li>
+                <li>
+                  {count(account.counts.checks, "check row", "check rows")},{" "}
+                  {count(account.counts.groups, "group row", "group rows")},{" "}
+                  {count(account.counts.narratives, "narrative", "narratives")},{" "}
+                  {count(account.counts.repairs, "repair row", "repair rows")} and{" "}
+                  {count(account.counts.cache, "cached response", "cached responses")}
+                </li>
+                <li>
+                  {count(account.counts.sessions, "session", "sessions")} and{" "}
+                  {count(account.counts.tokens, "reset token", "reset tokens")}
+                </li>
+              </ul>
+              <p className="small muted">
+                This signs out every session, kills every share link immediately and cannot be undone.
+              </p>
+              <div className="field">
+                <label htmlFor="delete-confirmation">
+                  Type <span className="mono">{DELETE_PHRASE}</span> to confirm
+                </label>
                 <input
-                  type="radio"
-                  name="theme"
-                  value={value}
-                  checked={themePref === value}
-                  onChange={() => changeTheme(value)}
+                  id="delete-confirmation"
+                  className="input"
+                  value={phrase}
+                  onChange={(event) => setPhrase(event.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
                 />
-                <span>{value === "system" ? "System" : value === "light" ? "Light" : "Dark"}</span>
-              </label>
-            ))}
-          </div>
-          <p className="small muted">
-            System follows your device. The choice is stored in a cookie and applies to every page.
-          </p>
-        </fieldset>
-      </section>
-
-      {accountError && (
-        <p className="notice notice--mark" role="alert">{accountError}</p>
-      )}
-
-      {account?.has_password && (
-        <section className="account__section">
-          <h2>Password</h2>
-          <form className="form account__panel" onSubmit={changePassword}>
-            <div className="field">
-              <label htmlFor="current-password">Current password</label>
-              <input
-                id="current-password"
-                type="password"
-                className="input"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                required
-                autoComplete="current-password"
-                maxLength={128}
-              />
+              </div>
+              {deleteError && (
+                <p className="notice notice--mark" role="alert">{deleteError}</p>
+              )}
+              <div>
+                <button
+                  type="button"
+                  className="btn btn--destructive"
+                  disabled={!canDelete || deleting}
+                  onClick={deleteAccount}
+                >
+                  {deleting ? "Deleting." : "Delete everything"}
+                </button>
+              </div>
+              {deleting && (
+                <p className="small muted" role="status">Deleting your account and its data.</p>
+              )}
             </div>
-            <PasswordField
-              id="new-password"
-              label="New password"
-              value={newPassword}
-              onChange={setNewPassword}
-              submitted={passwordSubmitted}
-              autoComplete="new-password"
-            />
-            {passwordError && (
-              <p className="notice notice--mark" role="alert">{passwordError}</p>
-            )}
-            {passwordMessage && (
-              <p className="notice notice--success" role="status">{passwordMessage}</p>
-            )}
-            <div>
-              <button type="submit" className="btn btn--primary" disabled={passwordBusy}>
-                {passwordBusy ? "Changing password." : "Change password"}
-              </button>
-            </div>
-            <p className="small muted">
-              Changing your password signs out every other session.
-            </p>
-          </form>
-        </section>
-      )}
-
-      {account && (
-        <section className="account__section">
-          <h2>Delete account</h2>
-          <div className="account__panel account__danger">
-            <p>Deleting your account permanently removes everything it holds:</p>
-            <ul className="account__counts" data-testid="delete-counts">
-              <li>{count(account.counts.analyses, "analysis", "analyses")}</li>
-              <li>{count(account.counts.shares, "share link", "share links")}</li>
-              <li>{count(account.counts.chats, "chat message", "chat messages")}</li>
-              <li>
-                {count(account.counts.checks, "check row", "check rows")},{" "}
-                {count(account.counts.groups, "group row", "group rows")},{" "}
-                {count(account.counts.narratives, "narrative", "narratives")},{" "}
-                {count(account.counts.repairs, "repair row", "repair rows")} and{" "}
-                {count(account.counts.cache, "cached response", "cached responses")}
-              </li>
-              <li>
-                {count(account.counts.sessions, "session", "sessions")} and{" "}
-                {count(account.counts.tokens, "reset token", "reset tokens")}
-              </li>
-            </ul>
-            <p className="small muted">
-              This signs out every session, kills every share link immediately and cannot be undone.
-            </p>
-            <div className="field">
-              <label htmlFor="delete-confirmation">
-                Type <span className="mono">{DELETE_PHRASE}</span> to confirm
-              </label>
-              <input
-                id="delete-confirmation"
-                className="input"
-                value={phrase}
-                onChange={(event) => setPhrase(event.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-            {deleteError && (
-              <p className="notice notice--mark" role="alert">{deleteError}</p>
-            )}
-            <div>
-              <button
-                type="button"
-                className="btn btn--destructive"
-                disabled={!canDelete || deleting}
-                onClick={deleteAccount}
-              >
-                {deleting ? "Deleting." : "Delete everything"}
-              </button>
-            </div>
-            {deleting && (
-              <p className="small muted" role="status">Deleting your account and its data.</p>
-            )}
-          </div>
-        </section>
-      )}
+          </section>
+        )}
+      </div>
+      </div>
     </main>
   );
 }
