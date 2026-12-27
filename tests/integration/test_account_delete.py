@@ -148,6 +148,20 @@ def test_profile_details_are_saved_validated_and_cleared():
     assert _client().post("/v1/account/profile", json={"display_name": "No"}).status_code == 401
 
 
+def test_partial_profile_update_keeps_omitted_fields():
+    with _client() as client:
+        _signup(client)
+        first = client.post("/v1/account/profile", json={
+            "display_name": "Maya Chen", "job_title": "Lead", "sector": "research",
+        })
+        assert first.status_code == 200, first.text
+        second = client.post("/v1/account/profile", json={"job_title": "Director"})
+        assert second.status_code == 200, second.text
+        assert second.json()["display_name"] == "Maya Chen"
+        assert second.json()["sector"] == "research"
+        assert second.json()["job_title"] == "Director"
+
+
 def test_password_change_rejects_reuse_and_rate_limits_wrong_attempts():
     with _client() as client:
         me = _signup(client)

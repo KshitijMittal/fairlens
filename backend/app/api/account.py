@@ -81,34 +81,40 @@ def account(request: Request, user_id: uuid.UUID = Depends(require_user)) -> dic
     }
 
 
+PROFILE_FIELDS = (
+    "display_name", "job_title", "job_role", "organisation",
+    "sector", "team_size", "use_case", "experience_level",
+)
+
+
 @router.post("/profile")
 def update_profile(
     request: Request,
     data: ProfileUpdateRequest,
     user_id: uuid.UUID = Depends(require_user),
 ) -> dict:
-    display_name = _optional_text(data.display_name)
-    job_title = _optional_text(data.job_title)
-    job_role = _optional_text(data.job_role)
-    organisation = _optional_text(data.organisation)
-    sector = _optional_text(data.sector)
-    team_size = _optional_text(data.team_size)
-    use_case = _optional_text(data.use_case)
-    experience_level = _optional_text(data.experience_level)
-    if job_role is not None and job_role not in JOB_ROLES:
+    provided = data.model_dump(exclude_unset=True)
+    values = {field: _optional_text(provided[field]) for field in provided}
+    if values.get("job_role") is not None and values["job_role"] not in JOB_ROLES:
         raise HTTPException(status_code=422, detail="Choose a role from the list.")
-    if sector is not None and sector not in SECTORS:
+    if values.get("sector") is not None and values["sector"] not in SECTORS:
         raise HTTPException(status_code=422, detail="Choose a sector from the list.")
-    if team_size is not None and team_size not in TEAM_SIZES:
+    if values.get("team_size") is not None and values["team_size"] not in TEAM_SIZES:
         raise HTTPException(status_code=422, detail="Choose a team size from the list.")
-    if use_case is not None and use_case not in USE_CASES:
+    if values.get("use_case") is not None and values["use_case"] not in USE_CASES:
         raise HTTPException(status_code=422, detail="Choose a use case from the list.")
-    if experience_level is not None and experience_level not in EXPERIENCE_LEVELS:
+    if values.get("experience_level") is not None and values["experience_level"] not in EXPERIENCE_LEVELS:
         raise HTTPException(status_code=422, detail="Choose an experience level from the list.")
     repo: Repository = request.app.state.repo
+    current = repo.get_user_by_id(user_id)
+    if not current:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    merged = {field: values[field] if field in values else current[field]
+              for field in PROFILE_FIELDS}
     user = repo.update_profile(
-        user_id, display_name, job_title, job_role, organisation,
-        sector, team_size, use_case, experience_level,
+        user_id, merged["display_name"], merged["job_title"], merged["job_role"],
+        merged["organisation"], merged["sector"], merged["team_size"],
+        merged["use_case"], merged["experience_level"],
     )
     if not user:
         raise HTTPException(status_code=401, detail="Not authenticated")
