@@ -22,6 +22,14 @@ test("history lists runs and deletes a row with its share links", async ({
   await expect(page.getByTestId("history-list")).toContainText("scholarship.csv");
   await expect(rows.first().locator(".chip--pass")).toBeVisible();
 
+  await page.getByRole("button", { name: "Hide samples" }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByTestId("sample-chip")).toHaveCount(0);
+  await expect(page.getByTestId("samples-filtered-note")).toBeVisible();
+  await page.getByRole("button", { name: "Show samples" }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(page.getByTestId("sample-chip")).toHaveCount(1);
+
   const uploadedRow = page.getByTestId("history-row").filter({
     hasText: "scholarship.csv",
   }).filter({ hasNot: page.getByTestId("sample-chip") });

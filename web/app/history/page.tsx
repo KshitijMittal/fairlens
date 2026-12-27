@@ -38,6 +38,7 @@ export default function HistoryPage() {
   const [deleting, setDeleting] = useState<HistoryRow | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [includeSamples, setIncludeSamples] = useState(true);
 
   const fetchRows = useCallback(async (offset: number, replace: boolean) => {
     if (replace) {
@@ -48,7 +49,8 @@ export default function HistoryPage() {
     }
     try {
       const res = await fetch(
-        `/api/v1/analyses?limit=${PAGE_SIZE}&offset=${offset}`,
+        `/api/v1/analyses?limit=${PAGE_SIZE}&offset=${offset}` +
+          `&include_samples=${includeSamples}`,
         { credentials: "include", cache: "no-store" },
       );
       if (res.status === 401) {
@@ -70,7 +72,7 @@ export default function HistoryPage() {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, []);
+  }, [includeSamples]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -137,6 +139,20 @@ export default function HistoryPage() {
       </header>
 
       <div className="shell page-body">
+      <div className="history__filter" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+        <button
+          type="button"
+          className="btn btn--secondary"
+          onClick={() => setIncludeSamples((current) => !current)}
+        >
+          {includeSamples ? "Hide samples" : "Show samples"}
+        </button>
+        {!includeSamples && (
+          <p className="small muted" data-testid="samples-filtered-note">
+            Sample analyses are hidden.
+          </p>
+        )}
+      </div>
       {error && (
         <p className="notice notice--mark" role="alert">
           {error}{" "}
