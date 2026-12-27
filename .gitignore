@@ -18,3 +18,5 @@ samples/_gate/
 *.egg-info/
 .vercel
 .env*
+
+qa-report/
