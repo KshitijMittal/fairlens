@@ -39,13 +39,11 @@ test("a problem response is shown as its sentence", async ({ page }) => {
       status: 422,
       contentType: "application/json",
       body: JSON.stringify({
-        detail: {
-          type: "urn:fairlens:error:ambiguous_confirmation",
-          title: "Cannot auto-detect columns",
-          status: 422,
-          detail: "No column looks like an outcome.",
-          code: "ambiguous_confirmation",
-        },
+        type: "urn:fairlens:error:ambiguous_confirmation",
+        title: "Cannot auto-detect columns",
+        status: 422,
+        detail: "No column looks like an outcome.",
+        code: "ambiguous_confirmation",
       }),
     }),
   );

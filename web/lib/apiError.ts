@@ -1,9 +1,10 @@
-// FastAPI sends `detail` in three shapes: a string, a list of validation
-// errors, or (for our own problem responses) an object with its own `detail`.
-// Rendering the object directly gave the user "[object Object]" in a red block,
-// so every caller goes through here.
+// API failures use RFC 9457 problem objects at the top level (`detail` is a
+// sentence). Older mocks and FastAPI validation errors may still carry a
+// string, a list, or a nested `detail` object, so every caller goes through
+// here and never renders "[object Object]".
 export function apiError(body: unknown, status: number): string {
-  const detail = (body as { detail?: unknown } | null)?.detail;
+  const obj = body as { detail?: unknown } | null;
+  const detail = obj?.detail;
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     const messages = detail

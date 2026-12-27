@@ -234,7 +234,15 @@ const FAQS = [
   },
 ];
 
-type AppState = "idle" | "inspecting" | "confirming" | "running";
+type AppState = "idle" | "inspecting" | "confirming" | "mapping" | "running";
+
+interface ManualMapping {
+  columns: string[];
+  dtypes?: Record<string, string>;
+  column_values?: Record<string, Array<{ value: string; n: number }>>;
+  nunique?: Record<string, number>;
+  detail?: string;
+}
 
 export default function Home() {
   const { user, loading, openAuth } = useAuth();
@@ -247,6 +255,11 @@ export default function Home() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmations, setConfirmations] = useState<any>(null);
+  const [manual, setManual] = useState<ManualMapping | null>(null);
+  const [manualOutcome, setManualOutcome] = useState("");
+  const [manualGroup, setManualGroup] = useState("");
+  const [manualPositive, setManualPositive] = useState("");
+  const [sampleOffer, setSampleOffer] = useState(false);
   const [accountDeleted, setAccountDeleted] = useState(false);
   const [tour, setTour] = useState(0);
 
@@ -260,15 +273,28 @@ export default function Home() {
     if (consumeAnalyseFocus()) scrollTopAndBlink();
   }, []);
 
-  const handleFileSelect = async (selectedFile: File, sheet?: string) => {
+  const handleFileSelect = async (
+    selectedFile: File,
+    sheet?: string,
+    mapping?: { outcome: string; group: string; positive: string },
+    sample = false
+  ) => {
     setError(null);
+    setSampleOffer(false);
     setFile(selectedFile);
     setState("inspecting");
 
     const formData = new FormData();
     formData.append("file", selectedFile);
     if (sheet) formData.append("sheet", sheet);
+    if (sample) formData.append("sample", "true");
+    if (mapping) {
+      formData.append("outcome", mapping.outcome);
+      formData.append("group", mapping.group);
+      if (mapping.positive.trim()) formData.append("positive", mapping.positive.trim());
+    }
 
+    let body: any = null;
     try {
       const res = await fetch("/api/v1/analyses/inspect", {
         method: "POST",
@@ -276,15 +302,36 @@ export default function Home() {
         credentials: "include",
       });
       if (!res.ok) {
-        const body = await res.json().catch(() => null);
+        body = await res.json().catch(() => null);
+        if (body && Array.isArray(body.columns) && body.columns.length >= 2) {
+          if (mapping) {
+            setError(apiError(body, res.status));
+            setManual({ ...body, detail: apiError(body, res.status) });
+            setState("mapping");
+            return;
+          }
+          setManual(body);
+          setManualOutcome(body.columns[0]);
+          setManualGroup(body.columns[1]);
+          setManualPositive("");
+          setState("mapping");
+          return;
+        }
         throw new Error(apiError(body, res.status));
       }
       setInspectResult(await res.json());
+      setManual(null);
       setState("confirming");
     } catch (err: any) {
       setError(err.message ?? "Failed to inspect file");
       setState("idle");
-      setFile(null);
+      setManual(null);
+      if (body?.sample_offer) {
+        setFile(selectedFile);
+        setSampleOffer(true);
+      } else {
+        setFile(null);
+      }
     }
   };
 
@@ -298,6 +345,8 @@ export default function Home() {
     setFile(null);
     setInspectResult(null);
     setConfirmations(null);
+    setManual(null);
+    setSampleOffer(false);
     setError(null);
   };
 
@@ -351,6 +400,70 @@ export default function Home() {
             onSheetChange={(sheet) => file && handleFileSelect(file, sheet)}
             onCancel={handleCancel}
           />
+        )}
+        {state === "mapping" && manual && file && (
+          <div className="panel confirm">
+            <div className="confirm__head">
+              <h1>Choose the columns to compare</h1>
+            </div>
+            <p className="small muted" style={{ marginBottom: 16 }}>
+              {manual.detail ?? "Automatic detection could not pick the columns for this file."}
+            </p>
+            <div className="confirm__task">
+              <div className="field">
+                <label htmlFor="manual-outcome">Outcome column</label>
+                <select
+                  id="manual-outcome"
+                  className="select"
+                  value={manualOutcome}
+                  onChange={(e) => setManualOutcome(e.target.value)}
+                >
+                  {manual.columns.map((col) => (
+                    <option key={col} value={col}>{col}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="manual-positive">Positive value</label>
+                <input
+                  id="manual-positive"
+                  className="input"
+                  type="text"
+                  value={manualPositive}
+                  placeholder="Leave blank to pick automatically"
+                  onChange={(e) => setManualPositive(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="manual-group">Group column</label>
+                <select
+                  id="manual-group"
+                  className="select"
+                  value={manualGroup}
+                  onChange={(e) => setManualGroup(e.target.value)}
+                >
+                  {manual.columns.map((col) => (
+                    <option key={col} value={col}>{col}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="confirm__actions">
+              <button
+                onClick={() => handleFileSelect(file, undefined, {
+                  outcome: manualOutcome,
+                  group: manualGroup,
+                  positive: manualPositive,
+                })}
+                className="btn btn--primary"
+              >
+                Continue
+              </button>
+              <button onClick={handleCancel} className="btn btn--secondary">
+                Cancel
+              </button>
+            </div>
+          </div>
         )}
         {state === "running" && file && confirmations && (
           <RunLog
@@ -451,6 +564,16 @@ export default function Home() {
                 <p className="notice" style={{ marginTop: 12 }}>
                   {error}
                 </p>
+              )}
+              {sampleOffer && file && (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  style={{ marginTop: 12 }}
+                  onClick={() => handleFileSelect(file, undefined, undefined, true)}
+                >
+                  Analyse a 50,000-row sample
+                </button>
               )}
             </div>
           </div>

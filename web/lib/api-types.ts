@@ -107,6 +107,8 @@ export interface paths {
          * @description Parse and validate an uploaded file, return the confirmation card.
          *
          *     No authentication and no storage: the rows live only for this request.
+         *     Explicit outcome/group/positive form fields let the user map columns when
+         *     automatic detection cannot.
          */
         post: operations["inspect_v1_analyses_inspect_post"];
         delete?: never;
@@ -502,6 +504,17 @@ export interface components {
         Body_inspect_v1_analyses_inspect_post: {
             /** File */
             file: string;
+            /** Group */
+            group?: string | null;
+            /** Outcome */
+            outcome?: string | null;
+            /** Positive */
+            positive?: string | null;
+            /**
+             * Sample
+             * @default false
+             */
+            sample: boolean;
             /** Sheet */
             sheet?: string | null;
         };
