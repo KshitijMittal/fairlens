@@ -21,6 +21,7 @@ C5_MAX_RATE_HALF_WIDTH = THRESHOLDS["sample_adequacy"]["max_rate_half_width"]
 FOLDS = 5
 POSITIVE_RATE_THRESHOLD = 0.5
 SAMPLING_THRESHOLD = 50_000
+ANALYSIS_BUDGET_SECONDS = 55
 AGE_BAND_WIDTH = 10
 WIDER_AGE_BAND_WIDTH = 20
 # shortcut: definition stress is skipped above 20,000 rows to protect the 20 s
@@ -34,8 +35,18 @@ def derive_seed(file_bytes: bytes, confirmations: dict) -> int:
     import hashlib
     import json
 
+    import unicodedata
+
     canonical = json.dumps(confirmations, sort_keys=True, separators=(",", ":"))
-    # Line endings are transport, not data: CRLF and LF checkouts must hash alike.
-    normalised = file_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    # Transport differences (BOM, line endings, Unicode composition) are not data:
+    # the same logical file must always hash to the same seed.
+    normalised = file_bytes
+    if normalised.startswith(b"\xef\xbb\xbf"):
+        normalised = normalised[3:]
+    normalised = normalised.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    try:
+        normalised = unicodedata.normalize("NFC", normalised.decode("utf-8")).encode("utf-8")
+    except UnicodeDecodeError:
+        pass
     digest = hashlib.sha256(normalised + canonical.encode()).digest()
     return int.from_bytes(digest[:4], "big")

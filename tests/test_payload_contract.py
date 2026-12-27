@@ -28,6 +28,39 @@ def test_line_endings_do_not_change_the_seed_or_result():
     assert lf["definition_sensitivity"] == crlf["definition_sensitivity"]
 
 
+def test_bom_does_not_change_the_seed_or_result():
+    raw = b"group,amount,label\n" + b"".join(
+        f"{'a' if i % 3 else 'b'},{10 + i},{'yes' if i % 2 else 'no'}\n".encode()
+        for i in range(30)
+    )
+    plain = engine.run(raw, "tiny.csv")
+    bom = engine.run(b"\xef\xbb\xbf" + raw, "tiny.csv")
+    assert plain["seed"] == bom["seed"]
+    assert plain["verdict"] == bom["verdict"]
+    assert [c["value"] for c in plain["checks"]] == [c["value"] for c in bom["checks"]]
+    assert plain["stress"] == bom["stress"]
+    assert plain["definition_sensitivity"] == bom["definition_sensitivity"]
+
+
+def test_unicode_normalisation_does_not_change_the_result():
+    import unicodedata
+
+    rows = ["group,amount,label"]
+    for i in range(120):
+        group = "caf\u00e9" if i % 2 else "na\u00efve"
+        rows.append(f"{group},{10 + i % 7},{'yes' if i % 2 else 'no'}")
+    nfc = ("\n".join(rows) + "\n").encode()
+    nfd = unicodedata.normalize("NFD", nfc.decode()).encode()
+    confirmations = {"outcome": "label", "positive": "yes", "group": "group"}
+    first = engine.run(nfc, "tiny.csv", confirmations=confirmations)
+    second = engine.run(nfd, "tiny.csv", confirmations=confirmations)
+    assert first["seed"] == second["seed"]
+    assert first["verdict"] == second["verdict"]
+    assert first["stress"] == second["stress"]
+    assert first["definition_sensitivity"] == second["definition_sensitivity"]
+    assert first["groups"] == second["groups"]
+
+
 def test_precision_and_recall_are_different_metrics(loans_result):
     card = loans_result["model_card"]
     assert 0 < card["oof_precision"] <= 1
@@ -64,6 +97,44 @@ def test_every_check_carries_its_method_and_the_report_its_copy(loans_result):
     assert loans_result["privacy_line"].startswith("We processed your file in memory")
     assert loans_result["disclaimer"].startswith("These limits are our defaults")
     assert loans_result["influence"]["method"] == "mean absolute SHAP"
+
+
+def test_expired_budget_raises_before_work():
+    import time
+
+    import pytest
+
+    from app.services.engine import AnalysisBudgetExceeded
+
+    raw = b"group,amount,label\n" + b"".join(
+        f"{'a' if i % 3 else 'b'},{10 + i},{'yes' if i % 2 else 'no'}\n".encode()
+        for i in range(30)
+    )
+    with pytest.raises(AnalysisBudgetExceeded):
+        engine.run(raw, "tiny.csv", deadline=time.monotonic() - 1)
+
+
+def test_missing_group_values_are_analysed_as_unknown():
+    rows = ["group,amount,label"]
+    for i in range(60):
+        group = "" if i % 3 == 0 else ("a" if i % 2 else "b")
+        rows.append(f"{group},{10 + i},{'yes' if i % 2 else 'no'}")
+    result = engine.run(("\n".join(rows) + "\n").encode(), "tiny.csv",
+                        confirmations={"outcome": "label", "positive": "yes",
+                                       "group": "group"})
+    labels = {row["label"] for row in result["groups"]["historical"]}
+    assert labels == {"unknown", "a", "b"}
+    assert "nan" not in labels
+
+
+def test_numeric_outcome_and_duplicate_headers_do_not_crash():
+    rows = ["Group Name,Amount,group_name,Decision"]
+    for i in range(60):
+        rows.append(f"{'a' if i % 2 else 'b'},{10 + i},{'x' if i % 3 else 'y'},{1 if i % 4 else 0}")
+    result = engine.run(("\n".join(rows) + "\n").encode(), "tiny.csv")
+    assert result["confirmation"]["outcome"]["column"] == "decision"
+    assert result["confirmation"]["outcome"]["positive_value"] == "1"
+    assert result["verdict"] in ("pass", "warn", "fail", "inconclusive")
 
 
 def test_imputed_medians_and_dropped_columns_are_reported():

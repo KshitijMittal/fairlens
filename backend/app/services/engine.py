@@ -32,6 +32,15 @@ ALPHA = (1 - BOOTSTRAP_CONFIDENCE) / 2 * 100
 logger = logging.getLogger(__name__)
 
 
+class AnalysisBudgetExceeded(Exception):
+    """The wall-clock analysis budget elapsed (TRD 8.2)."""
+
+
+def _check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() > deadline:
+        raise AnalysisBudgetExceeded()
+
+
 def _influence(frame: pd.DataFrame, features: list[str], categorical: list[str],
                numeric: list[str], y: np.ndarray) -> dict:
     """Mean absolute SHAP per source feature, top 15. Non-fatal (PRD F3-AC5)."""
@@ -87,7 +96,7 @@ def _maybe_sample(frame: pd.DataFrame, seed: int,
     if not sampling_config or not sampling_config.get("enabled"):
         return frame, None, None
 
-    sample_size = min(sampling_config.get("size", SAMPLING_THRESHOLD), len(frame))
+    sample_size = min(int(sampling_config.get("size", SAMPLING_THRESHOLD)), len(frame))
     sample_seed = sampling_config.get("seed", seed)
 
     # Deterministic sampling using the seed
@@ -108,7 +117,7 @@ def _maybe_sample(frame: pd.DataFrame, seed: int,
 
 
 def _bootstrap(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
-               predictions: np.ndarray | None) -> dict:
+               predictions: np.ndarray | None, deadline: float | None = None) -> dict:
     """Per-group selection-rate CIs, plus the parity-ratio CI for labels and predictions."""
     rng = np.random.default_rng(seed)
     n = len(y)
@@ -116,6 +125,7 @@ def _bootstrap(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
     for kind, values in (("label", y), ("model", predictions)) if predictions is not None else (("label", y),):
         rates = np.empty((BOOTSTRAP_RESAMPLES, len(labels)))
         for i in range(BOOTSTRAP_RESAMPLES):
+            _check_deadline(deadline)
             idx = rng.integers(0, n, n)
             for g, label in enumerate(labels):
                 mask = groups[idx] == label
@@ -308,7 +318,7 @@ def _c1_flip_targets(rates_h: dict, group_counts: dict, positive_counts: dict,
 def _stress(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
             oof_labels: np.ndarray, positive: str, primary_verdict: str,
             checks: list[dict], rates_h: dict, positive_counts: dict,
-            group_counts: dict, rate_hws: dict) -> dict:
+            group_counts: dict, rate_hws: dict, deadline: float | None = None) -> dict:
     """Re-evaluate the verdict on bootstrap resamples and measure threshold margins."""
     rng = np.random.default_rng(seed)
     codes = pd.Categorical(groups, categories=labels).codes
@@ -323,6 +333,7 @@ def _stress(seed: int, y: np.ndarray, groups: np.ndarray, labels: list[str],
     eq_t = THRESHOLDS["equal_opportunity"]
 
     for _ in range(BOOTSTRAP_RESAMPLES):
+        _check_deadline(deadline)
         idx = rng.integers(0, n, n)
         gc = codes[idx]
         y_r = y[idx]
@@ -434,7 +445,7 @@ def _sensitivity_specs(frame: pd.DataFrame, outcome_col: str, positive: str,
     specs = []
     if outcome_col not in frame.columns:
         return specs
-    counts = frame[outcome_col].astype(str).value_counts()
+    counts = parsing.text_labels(frame[outcome_col]).value_counts()
     values = sorted(counts.index.tolist())
     if len(values) > 2:
         alternatives = sorted((value for value in values if value != positive),
@@ -466,7 +477,8 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         progress=None, sample_weight: np.ndarray | None = None,
         drop_features: tuple[str, ...] = (), with_influence: bool = True,
         seed_override: int | None = None, age_band_width: int = AGE_BAND_WIDTH,
-        with_stress: bool = True, with_sensitivity: bool = True) -> dict:
+        with_stress: bool = True, with_sensitivity: bool = True,
+        deadline: float | None = None) -> dict:
     """Analyse a dataset. `frame`, when given, is already parsed and cleaned by
     the caller; `progress(index)` is called at each of the five engine stages.
 
@@ -478,6 +490,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     confirmations = confirmations or {}
 
     def step(index: int) -> None:
+        _check_deadline(deadline)
         if progress:
             progress(index)
 
@@ -504,17 +517,21 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         frame[age_col] = pd.cut(frame[age_col], bins=edges, right=False,
                                 labels=band_labels).astype(str)
 
-    detected = (parsing.detect(frame)
-                if not all(k in confirmations for k in ("outcome", "positive", "group"))
-                else {})
-    outcome_col = confirmations.get("outcome") or detected["outcome"]
-    positive_raw = confirmations.get("positive") or detected["positive"]
-    group_col = confirmations.get("group") or detected["group"]
+    if not all(k in confirmations for k in ("outcome", "positive", "group")):
+        detected = parsing.detect(frame)
+        raw_confirmation = {
+            "outcome": confirmations.get("outcome") or detected["outcome"],
+            "positive": confirmations.get("positive") or detected["positive"],
+            "group": confirmations.get("group") or detected["group"],
+        }
+    else:
+        raw_confirmation = confirmations
+    outcome_col, positive, group_col = parsing.validate_confirmations(frame, raw_confirmation)
 
-    frame[outcome_col] = frame[outcome_col].astype(str).str.strip().str.lower()
-    positive = positive_raw.strip().lower()
+    frame[outcome_col] = parsing.text_labels(frame[outcome_col])
     y = (frame[outcome_col] == positive).astype(int).to_numpy()
-    groups = frame[group_col].astype(str).str.strip().str.lower().to_numpy()
+    # Labels are normalised only for grouping; the feature keeps its parsed column type.
+    groups = parsing.text_labels(frame[group_col]).to_numpy()
     labels = sorted(set(groups))
 
     seed = seed_override if seed_override is not None else derive_seed(
@@ -527,7 +544,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     if sampling_meta:
         # Re-derive arrays after sampling
         y = (frame[outcome_col] == positive).astype(int).to_numpy()
-        groups = frame[group_col].astype(str).str.strip().str.lower().to_numpy()
+        groups = parsing.text_labels(frame[group_col]).to_numpy()
         labels = sorted(set(groups))
 
     group_counts = {label: int((groups == label).sum()) for label in labels}
@@ -553,6 +570,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     skf = StratifiedKFold(n_splits=FOLDS, shuffle=True, random_state=seed)
     oof = np.zeros(len(y), dtype=float)
     for train_idx, test_idx in skf.split(x, y):
+        _check_deadline(deadline)
         pre = ColumnTransformer(
             [("cat", OneHotEncoder(handle_unknown="ignore", drop="first"), categorical),
              ("num", StandardScaler(), numeric)],
@@ -571,7 +589,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     oof_precision = float((y[predicted_positive] == 1).mean()) if predicted_positive.any() else None
 
     step(4)
-    boot = _bootstrap(seed, y, groups, labels, oof_labels)
+    boot = _bootstrap(seed, y, groups, labels, oof_labels, deadline=deadline)
 
     def group_table(kind: str, values: np.ndarray) -> list[dict]:
         rows = []
@@ -718,6 +736,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     ]
 
     step(5)
+    _check_deadline(deadline)
     influence = (_influence(frame, features, categorical, numeric, y) if with_influence else
                  {"available": False, "reason": "skipped", "method": "mean absolute SHAP",
                   "rows": 0, "features": []})
@@ -813,9 +832,10 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
         "disclaimer": report_text.DISCLAIMER,
     }
 
+    _check_deadline(deadline)
     result["stress"] = (
         _stress(seed, y, groups, labels, oof_labels, positive, overall, checks,
-                rates_h, positive_counts, group_counts, rate_hws)
+                rates_h, positive_counts, group_counts, rate_hws, deadline=deadline)
         if with_stress else None
     )
 
@@ -833,6 +853,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
                          "group": group_col, "age_banding": age_applied}
             variants = []
             for spec in specs:
+                _check_deadline(deadline)
                 try:
                     if spec["kind"] == "positive_label":
                         alternative = spec["alternative"]
@@ -842,7 +863,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
                             frame=base_frame, clean_stats=clean_stats,
                             with_influence=False, with_stress=False,
                             with_sensitivity=False, seed_override=seed,
-                            age_band_width=width)
+                            age_band_width=width, deadline=deadline)
                         label = report_text.sensitivity_variant_label(
                             "positive_label", alternative=alternative)
                         description = report_text.sensitivity_variant_description(
@@ -856,12 +877,14 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
                             frame=base_frame, clean_stats=clean_stats,
                             with_influence=False, with_stress=False,
                             with_sensitivity=False, seed_override=seed,
-                            age_band_width=variant_width)
+                            age_band_width=variant_width, deadline=deadline)
                         label = report_text.sensitivity_variant_label(
                             "wider_age_bands", width=variant_width)
                         description = report_text.sensitivity_variant_description(
                             "wider_age_bands", age_col, positive, width=variant_width)
                         definition = {"age_band_width": variant_width}
+                except AnalysisBudgetExceeded:
+                    raise
                 except Exception:
                     logger.exception("Definition sensitivity variant failed; skipping it")
                     continue
