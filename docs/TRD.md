@@ -206,7 +206,7 @@ Authorisation-code flow with PKCE, implemented by hand against Google's endpoint
 
 ### 6.1 Stages and budget
 
-Budget is **55 seconds** wall clock, chosen to expire before any proxy in the chain gives up. When it is exceeded the run terminates with a `analysis_budget_exceeded` problem whose `detail` tells the user to sample the file.
+Budget is **55 seconds** wall clock, chosen to expire before any proxy in the chain gives up. The engine checks a monotonic deadline between stages and inside the CV, bootstrap, stress, influence and sensitivity loops. When it is exceeded the run terminates with an `analysis_budget_exceeded` problem whose `detail` tells the user to sample the file: a `504` JSON response when streaming is off, or a terminal `error` frame carrying the same problem when streaming is on. A late result is not saved.
 
 | # | Stage | Frame name | Soft deadline | What happens |
 |---|---|---|---|---|
@@ -227,10 +227,12 @@ Verdict stress and definition sensitivity run inside the measure/analyse work be
 Same file plus same confirmations must produce byte-identical numbers (F3-AC1). The mechanism:
 
 ```
-seed = int.from_bytes(sha256(normalise_lf(file_bytes) + canonical_json(confirmations)).digest()[:4], "big")
+seed = int.from_bytes(sha256(normalise(file_bytes) + canonical_json(confirmations)).digest()[:4], "big")
 ```
 
-Line endings are normalised to LF first so the same CSV hashes the same on every OS. That seed drives the fold splitter, the bootstrap resampler and the SHAP row sample. No `random`, no clock, no environment-dependent ordering — group labels are sorted, the fold splitter is given a fixed seed, and the bootstrap uses a `numpy.random.Generator(PCG64(seed))`.
+`normalise` strips a leading UTF-8 BOM, normalises line endings to LF and NFC-normalises UTF-8 text, so the same CSV hashes the same on every OS and with or without a BOM. Parsing strips the BOM too, so the seed, stress and verdict are identical either way. That seed drives the fold splitter, the bootstrap resampler and the SHAP row sample. No `random`, no clock, no environment-dependent ordering - group labels are sorted, the fold splitter is given a fixed seed, and the bootstrap uses a `numpy.random.Generator(PCG64(seed))`.
+
+Default positive label: a clear semantic positive (`yes`, `true`, `approved`, `awarded`, `shortlisted`, `accepted`, `selected`, `admitted`, `positive`, `success`, `succeeded`, `passed`, `pass`, `hired`, `eligible`, `win`, `won`, `1`) wins when present; otherwise the most frequent value excluding `unknown`, with lexicographic tie-break. The user can always change it on the card. Age banding is offered on numeric demographic columns but is not forced by default; the user opts in with the checkbox.
 
 The model card stores `engine_version` (a constant bumped whenever the maths changes), so a golden test failure can distinguish "we broke the maths" from "we intentionally changed it".
 
@@ -358,7 +360,7 @@ Resource-oriented, versioned, under `/v1`. FastAPI generates OpenAPI 3.1 at `/do
 | `GET` | `/v1/health` | none | Liveness plus a `SELECT 1` so the keep-alive warms Neon too |
 | `GET` | `/v1/health/stream` | none | Three spaced frames — the G1 proxy probe |
 | `GET` | `/v1/samples` | none | The three bundled datasets and what each demonstrates |
-| `POST` | `/v1/analyses/inspect` | none¹ | Multipart file → cleaned shape, detected card, warnings. Retains nothing |
+| `POST` | `/v1/analyses/inspect` | none¹ | Multipart file (+ optional `outcome`, `group`, `positive`, `sample`) → cleaned shape, detected card, warnings, column summary. Retains nothing |
 | `POST` | `/v1/analyses` | none¹ | Multipart file + confirmations → **NDJSON stream** |
 | `GET` | `/v1/analyses` | user | History, paginated |
 | `GET` | `/v1/analyses/{id}` | user, share, or ephemeral run id | Stored payload, or the in-process payload for an anonymous sample run |
@@ -378,7 +380,7 @@ Resource-oriented, versioned, under `/v1`. FastAPI generates OpenAPI 3.1 at `/do
 | `POST` | `/v1/auth/reset/confirm` | none | Token + new password |
 | `GET` | `/v1/me` | user | Identity, for the header |
 
-¹ Sample runs need no account. An anonymous sample run writes nothing: its result lives in a short-lived in-process cache keyed by the run id and expires within 30 minutes or on restart. A signed-in sample run is stored like any other analysis. Own file uploads require a session (PRD Q10, the half wall). The endpoint returns `401` for an anonymous upload rather than silently degrading, so the UI can prompt sign-in precisely.
+¹ Sample runs need no account. An anonymous sample run writes nothing: its result lives in a short-lived in-process cache keyed by the run id and expires within 30 minutes or on restart. A signed-in sample run is stored like any other analysis. Own file uploads require a session (PRD Q10, the half wall). The endpoint returns `401` for an anonymous upload rather than silently degrading, so the UI can prompt sign-in precisely. Inspect itself needs no session, so the bundled-sample flow can prefill the card before sign-in; the anonymous upload wall is enforced on `POST /v1/analyses`. When detection fails, inspect returns a `422` problem with `columns`, `nunique` and `column_values` extras so the UI can offer manual mapping; passing explicit `outcome`/`group`/`positive` retries with those choices. Passing `sample=true` accepts a file over 100,000 rows for the offered 50,000-row sample.
 
 **Why repair downloads take the file again:** the repaired CSV is rebuilt from the original rows, which we no longer have. Re-uploading is the cost of the no-retention promise, and it is deterministic, so the file the user receives is the one that was measured. A bundled sample is the one exception: the server already has that CSV by `sample_slug`, so no upload is requested and the no-retention promise is untouched.
 
@@ -407,8 +409,11 @@ Every failure, in a response body or a terminal stream frame, is the same object
 | `unsupported_file` | 415 | Not CSV/XLSX, or not tabular |
 | `file_too_large` | 413 | Over 50 MB, detected from `Content-Length` before reading |
 | `too_many_rows` | 422 | Over 100,000 rows after parsing |
-| `too_few_rows` | 422 | Under 50 rows or under 2 usable columns |
-| `ambiguous_confirmation` | 422 | Outcome and demographic the same column, single-value column, zero-row positive cell |
+| `too_few_rows` | 422 | Under 50 rows or under 2 usable columns, before or after cleaning |
+| `ambiguous_confirmation` | 422 | Outcome and demographic the same column, single-value column, more than 10 groups, fewer than 5 rows of either outcome, blank or missing positive value, zero-row positive cell, malformed confirmation payload |
+| `sampling_required` | 422 | Over 50,000 rows and no sampling choice supplied |
+| `repair_file_required` | 422 | A stored analysis repair without re-uploading the file |
+| `file_mismatch` | 422 | Re-uploaded file SHA-256 differs from the analysed file |
 | `analysis_budget_exceeded` | 504 | The 55-second budget elapsed |
 | `unauthenticated` | 401 | No valid session |
 | `invalid_credentials` | 401 | Wrong password, or unknown email — indistinguishable |
@@ -419,7 +424,7 @@ Every failure, in a response body or a terminal stream frame, is the same object
 | `provider_unavailable` | 503 | Both LLM providers failed and the template is being used — emitted as a warning field, not a hard failure |
 | `internal_error` | 500 | Anything unhandled |
 
-`detail` is written for the user reading it, in the PRD's voice. No stack traces, no exception class names, no SQL (PRD F1-AC6). The correlation id is in a header, not in `detail`.
+Every error body is a top-level problem object with `type`, `title`, `status`, `detail`, `instance`, `code` and `fields`; there is no `{"detail": {...}}` wrapper. Extra keys are allowed per error (`retry_after`, `sample_offer`, `columns`, `nunique`, `column_values`). Unknown columns are a `validation_error` with `fields` naming the input; same-column, single-value, blank or non-existent positive labels are `ambiguous_confirmation` with `fields` naming the offending input. `detail` is written for the user reading it, in the PRD's voice. No stack traces, no exception class names, no SQL (PRD F1-AC6). The correlation id is in a header, not in `detail`.
 
 ### 8.3 Versioning policy
 
@@ -489,19 +494,19 @@ Plus: `AbortController` on unmount (a navigation cancels the run, as §7.1 says)
 
 ### 9.5 Charts (T8)
 
-Recharts, three charts, no chart library beyond it:
+The shipped charts are hand-built inline SVG components with no chart library:
 
 | Chart | Type | Note |
 |---|---|---|
 | Selection rate by group | Grouped bar, historical vs model | The one Maya screenshots |
-| Gap with interval | Custom error-bar shape | ~20 lines; Recharts has no whisker primitive and does not need one |
+| Gap with interval | Error-bar marks | Drawn directly in SVG |
 | Feature influence | Horizontal bar, top 10 | Technical view only |
 
 Accessibility is enforced, not intended: every chart ships a text alternative and a data table behind a disclosure, because a canvas of bars is invisible to a screen reader and PRD F4 forbids hiding a number.
 
 ### 9.6 Component system
 
-Tailwind plus shadcn/ui, whose components are **copied into the repo** and built on Radix. We own the code, Radix owns focus management, keyboard behaviour and ARIA. Dialogs, selects, tooltips and tables are all cases where a hand-rolled version is worse, and a week of work nobody budgeted.
+The shipped frontend is plain CSS with design tokens in `web/app/globals.css`, React components in `web/components/`, and Motion for the landing reveal. There is no Tailwind, shadcn/ui, Radix or Recharts dependency. Dialogs use the native `<dialog>` element; focus, keyboard behaviour and ARIA are implemented directly and covered by the Playwright accessibility specs.
 
 Colour is never the only signal on a verdict — icon, text label and colour together (PRD F4, and a hard accessibility requirement).
 
@@ -569,7 +574,7 @@ CREATE TABLE llm_cache (
 | `X-Frame-Options` | `DENY` (with `frame-ancestors 'none'` in CSP) |
 | `Content-Security-Policy` | `default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` |
 
-`style-src 'unsafe-inline'` is required because Radix writes inline styles. Stated rather than hidden; the alternative is a nonce pipeline for no measurable gain on this app.
+`style-src 'unsafe-inline'` is required because React and Motion write inline styles. Stated rather than hidden; the alternative is a nonce pipeline for no measurable gain on this app.
 
 **`script-src 'self'` needs no exception for the theme.** The theme preference is stored in a cookie and resolved while the page is rendered (`data-theme` on `<html>`, or a `prefers-color-scheme` media query when the preference is "system"), so there is no inline pre-paint script. If a future change introduces one to avoid a flash, it must be hashed or nonced rather than loosening `script-src` — recorded here so that shortcut is not taken by accident.
 
@@ -750,7 +755,7 @@ Each gate is a checklist item in the implementation plan, not a footnote here.
 | T5 ML stack | F3-AC1, F3-AC2, F3-AC5, F5-AC5, §8.3 confidence intervals |
 | T6 REST + problem+json | F1-AC6, F4-AC1, F12, all error-copy requirements |
 | T7 Same-origin proxy | F8 session reliability, C4 (stack), F7-AC1 |
-| T8 Tailwind + shadcn + Recharts | F4, F5, the accessibility requirements behind colour-not-alone |
+| T8 Plain CSS + Motion + inline SVG | F4, F5, the accessibility requirements behind colour-not-alone |
 | T9 Postgres counters + cache | F12-AC1..AC4, F10-AC6 |
 | T10 Full pipeline | S1 (sample fidelity), S3 (traceability), S5 (honesty), S6 (degradation) |
 | File re-uploaded per request (§3) | C3, F6-AC6, F7-AC3, PRD §10 |

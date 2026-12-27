@@ -102,7 +102,7 @@ fairlens/
 │     └─ services/               parsing, encoding, model, metrics, influence, narrative
 ├─ web/
 │  ├─ app/                       Next.js App Router routes from App Flow §2
-│  ├─ components/                shadcn/ui copies plus the report components
+│  ├─ components/                React components styled by plain CSS tokens
 │  ├─ lib/                       generated API client, theme resolution
 │  └─ e2e/                       Playwright specs named in §6
 ├─ samples/                      the three bundled CSVs, also the test fixtures
@@ -214,7 +214,7 @@ psql "$DATABASE_URL" -c "select count(*) from analyses"
 |---|---|
 | Auth | Signup, login, logout, sessions, `/v1/me`; Google as a second method; reset by Brevo HTTPS per G2 |
 | Upload | 50 MB / 100,000 rows / 60 columns guards in the order of TRD §11.2; delimiter and encoding detection (F1-AC1) |
-| Confirmation | Deterministic column detection, the one card, the `Change` disclosure, the five refusal cases (F2) |
+| Confirmation | Deterministic column detection, the one directly-editable card, manual mapping fallback, the refusal cases (F2) |
 | Choices | Sampling above 50,000 rows; XLSX sheet choice with the first sheet preselected |
 | Streaming | The six-stage NDJSON log and `ping`. The Space can return one JSON body instead (`STREAMING_ENABLED=0`), but the client has no branch for it |
 
@@ -234,7 +234,7 @@ curl.exe -s -b cookies.txt -F "file=@samples/loan_approvals.csv" \
 
 - `tests/test_parsing.py` — semicolon/Latin-1 equals comma/UTF-8 (F1-AC1); duplicate and empty-column counts (F1-AC5); corrupt file gives a sentence, not a traceback (F1-AC6).
 - `tests/test_sampling.py` — seeded, repeatable, recorded in the payload and the JSON (F1-AC4, F1-AC7).
-- `tests/test_detection.py` — the three samples prefill correctly with no input (F2-AC1); single-value column blocks (F2-AC4); majority class wins the default (F2-AC3).
+- `tests/test_detection.py` — the three samples prefill correctly with no input (F2-AC1); single-value column blocks (F2-AC4); semantic positive label wins, else majority excluding `unknown` (F2-AC3).
 - `tests/integration/test_auth.py` — unauthenticated upload is 401 (F8-AC5); reset token single-use, 30 minutes, invalidated by password change (F8-AC2); uniform reset response (F8-AC3).
 - `tests/test_log_hygiene.py` — no password or token in captured logs (F8-AC4).
 - `tests/test_startup.py` — a production boot with a sensitive Google scope configured fails loudly (F8-AC1). M8 extends this file to the reset sender and pepper.
@@ -530,7 +530,7 @@ Each row is one transition from App Flow §5. The test name is the file and the 
 | 6 | inspecting → inspect failed → error, file kept | `upload.spec.ts › corrupt file keeps the file` |
 | 7 | inspecting → over 50k → sampling choice | `upload.spec.ts › large file offers sample` |
 | 8 | inspecting → XLSX several sheets → sheet choice | `tests/test_upload_guard.py › xlsx reads the named sheet` |
-| 9 | confirmation → Change → changing | `upload.spec.ts › change reveals selectors` |
+| 9 | confirmation → edit selectors directly | `upload.spec.ts › card selectors are editable` |
 | 10 | confirmation → run → running | `upload.spec.ts › run starts the log` |
 | 11 | changing → run → running | `upload.spec.ts › run from changing uses the edits` |
 | 12 | confirmation → cancel → idle | `upload.spec.ts › cancel returns to idle` |

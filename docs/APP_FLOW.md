@@ -38,7 +38,7 @@
                     ┌──────────────────────────────┐
                     │  confirm card  (inline on /)  │
                     │  outcome · positive · groups  │
-                    │  [Looks right]  [Change]      │
+                    │  [Run analysis]  [Cancel]      │
                     └───────────┬──────────────────┘
                                 │ run
                                 ▼
@@ -130,11 +130,12 @@ The only screen an anonymous visitor needs, and the busiest screen in the app: i
 | **Signed in, idle** | session present | The same, with the dropzone picking files instead of opening the dialog | Run a sample · Drop or choose a file · Sign out |
 | **Dragging over** | dragenter on the dropzone | Dropzone highlights; copy changes to the file rules (CSV or XLSX, up to 50 MB) | Drop |
 | **File chosen, inspecting** | file dropped | The filename, size, and a short indeterminate progress line. The confirm card is not yet shown, because nothing is known about the file | Cancel |
-| **Confirmation card** | inspect succeeded | Outcome column in words · which value counts as positive, with counts · the groups being compared, with counts (usually two; age banding gives six) · what happened to any numeric demographic (age banded, and the bands are stated) · how many other columns are factors · one primary action, one secondary | **Looks right — run the analysis** · **Change** |
-| **Changing** | `Change` pressed | The same card, with the three selectors, the positive-value choice, the demographic choice, and the age-band editor revealed. Each change re-renders the card's summary before running | Update · Back to summary · Run |
+| **Confirmation card** | inspect succeeded | Outcome column in words · which value counts as positive, with counts · the groups being compared, with counts (usually two; age banding gives six) · what happened to any numeric demographic (age banded, and the bands are stated) · how many other columns are factors · the three selectors, positive-value choice, demographic choice and age-band checkbox are directly editable, and each change re-validates the card before running | **Looks right - run the analysis** · **Cancel** |
+| **Manual mapping** | inspect could not detect an outcome and group column | The column list with distinct-value counts, selectors for outcome, group and positive value, and the server's sentence explaining what could not be detected | Inspect with these columns · Cancel |
+| **Over the hard row limit** | inspect found more than 100,000 rows | The limit is named and a 50,000-row sample is offered as a button, not a silent failure | Analyse a 50,000-row sample · Cancel |
 | **Needs sampling choice** | inspect found more than 50,000 rows and at most 100,000 | A choice card, not an error: the row count, the offer to analyse a random 50,000-row sample, analyse everything, or cancel. States that sampling is random, widens the intervals and does not skew the gap | Analyse a sample · Analyse everything · Cancel |
 | **Needs sheet choice** | XLSX with more than one sheet | The sheet names, with the first one preselected | Choose sheet · Cancel |
-| **Blocked by a data problem** | outcome and demographic are the same column; a single-value column; a positive value that leaves a group empty | The specific reason in one sentence, with **Change** highlighted. Never a generic failure | Change · Choose another file |
+| **Blocked by a data problem** | outcome and demographic are the same column; a single-value column; a blank or missing positive value; a positive value that leaves a group empty | The specific reason in one sentence, with the offending selector highlighted and Run disabled. Never a generic failure | Edit the mapping · Choose another file |
 | **Running** | run started | The run log (§6.1) replaces the card. The confirmed meaning stays visible above it as a single line so the user can see what is being analysed | Cancel |
 | **Run failed** | terminal `error` frame | The log greys out, an error panel appears beneath it (§6.2). The confirmed meaning is still visible | The one action for that error class |
 | **Passed through** | `result` frame | Nothing — the app navigates to `/analysis/{id}` | — |
@@ -335,10 +336,11 @@ Four small screens with more failure states than their size suggests.
 | `/` inspecting | inspect ok | `/` confirmation card |
 | `/` inspecting | inspect failed | `/` error, file preserved |
 | `/` inspecting | over 50k rows | `/` sampling choice |
+| `/` inspecting | over 100k rows | `/` hard-limit error with 50,000-row sample offer |
+| `/` inspecting | detection failed | `/` manual mapping form |
 | `/` inspecting | XLSX, several sheets | `/` sheet choice |
-| `/` confirmation card | *Change* | `/` changing |
+| `/` confirmation card | edit selectors | `/` confirmation card, re-validated |
 | `/` confirmation card | run | `/` running |
-| `/` changing | run | `/` running |
 | `/` confirmation card | cancel / choose another | `/` idle |
 | `/` running | `stage` frame | `/` running, next line appended |
 | `/` running | `result` frame | `/analysis/{id}` loading → verdict |
@@ -388,7 +390,7 @@ One inline panel, always in the same place, always with one action.
 | Unsupported file | Not a CSV or XLSX, not tabular | Choose another file | Nothing — there was never a card |
 | Too large | Over 50 MB, over 100,000 rows | Sample the file, or choose another | The file |
 | Too few rows or columns | Under 50 rows, under 2 columns | Choose another file | The file |
-| Ambiguous confirmation | Same column for outcome and group; single-value column | Change | File and card |
+| Ambiguous confirmation | Same column for outcome and group; single-value column; blank or missing positive value | Edit the mapping | File and card |
 | Budget exceeded | The run passed 55 seconds | Sample the file and retry | File and confirmations |
 | Unauthenticated | Session expired during the run | Sign in again — **and the file must be re-chosen**, stated plainly because the browser loses it | Nothing |
 | Rate limited | Six analyses in an hour | Wait, with the time | File and confirmations |

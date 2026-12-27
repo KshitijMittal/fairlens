@@ -388,8 +388,9 @@ A two-column mapping panel, not a set of tiles:
 - Right column is the task: outcome select, positive value input, group select, age-banding checkbox.
 - Below 768 px the right column comes first; the left facts become a `small` line under the panel head.
 - Group values stay behind a disclosure; **group rates are never shown here** (C1 spoiler).
-- Warnings use the `warn` notice. A single-value demographic blocks the run with a `notice` and the claim “Change the demographic column to continue.”
-- Above 50,000 rows, a required radio choice (sample vs all rows) disables Run analysis until chosen.
+- Warnings use the `warn` notice. Validation is recomputed from the current selectors and the column summary: same outcome/group column, single-value outcome or group, and a blank or missing positive value block the run with a specific sentence and disable Run analysis.
+- Above 50,000 rows, a required radio choice (sample vs all rows) disables Run analysis until chosen. Above 100,000 rows only the 50,000-row sample is offered.
+- When detection cannot find an outcome and group column, the inspect error shows a manual mapping form (outcome, group, positive) and retries inspect with those choices.
 - `Change` is gone: the panel is always editable. The old read/edit toggle added a mode for no reason.
 
 ### 6.5 Run log (shipped, restyled)
@@ -506,7 +507,7 @@ Same ground, no dark panel, no monospace prose. Order: methodology note, metric 
 - Keyboard: the zone is a button, Enter/Space opens the file picker; the hidden input is labelled.
 - Constraints line under the zone: “CSV or XLSX · up to 50 MB · read in memory, not kept”.
 - Signed out: no file input; the hint reads `Click to sign in — samples need no account` and the click opens the auth dialog.
-- Errors: client-side `notice` under the zone, never a browser alert. An error body is rendered through `web/lib/apiError.ts`, because FastAPI's `detail` may be a string, a list, or a nested object — printing the object produced `[object Object]` (v3.3).
+- Errors: client-side `notice` under the zone, never a browser alert. Error bodies are top-level RFC 9457 problem objects; `web/lib/apiError.ts` reads `detail` (string or list) and falls back to nested shapes, so an object never renders as `[object Object]` (v3.3).
 
 ### 6.15 Footer
 
@@ -730,7 +731,7 @@ Print is light, static and complete (see §9). No animation survives print.
 | Technical sections | Rendered and hidden until print, never conditionally mounted |
 | Page | A4, 18 mm margins, white ground, `print-color-adjust: exact` on verdict panels |
 | Theme | Always the light palette (§8.6); a dark-theme print is a black page |
-| Hidden | App bar, aside, action buttons, disclosures' controls, repair controls |
+| Hidden | App bar, aside, action buttons, disclosures' controls, repair controls (including the fail-report repair controls, forced hidden with `!important`) |
 | Kept | Verdict, KPI strip, five checks with thresholds, chart, affected groups, amplification, method, dataset name, date, footer |
 | Breaks | `break-inside: avoid` on check rows and comparisons; `break-before: page` before the method |
 | Filename | `FairLens — loans.csv — 2026-11-17` |

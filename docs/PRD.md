@@ -221,7 +221,7 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
 
 **Acceptance criteria**
 - **F1-AC1** — A semicolon-delimited CSV with Latin-1 characters loads and produces the same verdict as its UTF-8 comma-delimited equivalent.
-- **F1-AC2** — A file over 100,000 rows is refused with a message naming the limit and offering a 50,000-row sample instead.
+- **F1-AC2** - A file over 100,000 rows is refused with a message naming the limit and offering a 50,000-row sample instead; accepting the offer analyses that sample.
 - **F1-AC3** — A file over 50,000 rows but under the hard limit never proceeds without an explicit choice from the user.
 - **F1-AC4** — Sampling is seeded, and the same file sampled twice yields identical verdict numbers.
 - **F1-AC5** — Duplicate rows and empty columns are removed, and the counts are shown; no silent cleaning occurs.
@@ -242,15 +242,16 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
   - the groups being compared, with counts (usually two; age banding gives six);
   - what happened to any numeric demographic (age banded into 18–24, 25–34, 35–44, 45–54, 55–64, 65+);
   - how many other columns are treated as factors.
-- One primary action ("Looks right — run the analysis") and one secondary ("Change").
-- Behind `Change`: the three selectors, the positive-value choice, the demographic choice (one at a time), and the age-band editor.
-- Refuse to run, with a specific message, when: outcome and demographic are the same column; the demographic has one distinct value; the outcome has one distinct value; the positive value leaves a group with zero rows.
-- Multi-value outcomes (3–10 values) are only offered when the user explicitly picks one value or a set to treat as positive. The app never picks for them.
+- One primary action ("Looks right - run the analysis"). The card is directly editable: the three selectors, the positive-value choice, the demographic choice (one at a time), and the age-band checkbox are always available, with no separate edit mode.
+- Default positive label: a clear semantic positive (`yes`, `true`, `approved`, `awarded`, `shortlisted`, `accepted`, `selected`, `admitted`, `positive`, `success`, `succeeded`, `passed`, `pass`, `hired`, `eligible`, `win`, `won`, `1`) wins when present; otherwise the most frequent value excluding `unknown`, with lexicographic tie-break. The user can always change it.
+- Age banding is offered on numeric demographic columns but is not forced by default; the user opts in.
+- Refuse to run, with a specific message, when: outcome and demographic are the same column; the demographic has one distinct value or more than 10 groups; the outcome has one distinct value or fewer than 5 rows of either outcome; the positive value is blank or not present in the outcome column; the positive value leaves a group with zero rows.
+- If detection cannot find an outcome and group column, offer manual mapping of the columns instead of failing outright.
 
 **Acceptance criteria**
 - **F2-AC1** — On every bundled sample, the pre-filled card is correct with no user input beyond confirming.
 - **F2-AC2** — The positive value shown on the card is the value used in the analysis, verified by comparing the card's count against the per-group table's total.
-- **F2-AC3** — If the file is 70% "approved", the tool treats *approved* as positive in the default guess and says so on the card; it never selects the minority class without evidence.
+- **F2-AC3** - If the file is 70% "approved", the tool treats *approved* as positive in the default guess and says so on the card; a clear semantic positive label is preferred over raw majority, and otherwise the majority excluding `unknown` wins.
 - **F2-AC4** — A demographic column with a single distinct value blocks the run with an explanation, not an exception.
 - **F2-AC5** — Changing the positive value changes the verdict direction, and the card updates its wording before the run.
 - **F2-AC6** — No analysis request is issued to the server until the user confirms.
@@ -395,7 +396,7 @@ Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<n
 - **F8-AC2** — A password reset link works exactly once, expires after 30 minutes, and is invalidated by a subsequent password change.
 - **F8-AC3** — Requesting a reset for a non-existent address returns the same response as for a real one.
 - **F8-AC4** — No password or reset token appears in any log line; a test greps the log output.
-- **F8-AC5** — An unauthenticated request to any upload or analysis endpoint is rejected with 401, not processed.
+- **F8-AC5** - An unauthenticated request to any analysis run, repair, history or account endpoint is rejected with 401, not processed. Inspect stays open so the bundled-sample flow can prefill the confirmation card before sign-in; anonymous sample runs write no rows (F9-AC5, F11-AC4).
 - **F8-AC6** — The app refuses to start in production if the reset sender is unconfigured, rather than failing at the first reset.
 
 ---
