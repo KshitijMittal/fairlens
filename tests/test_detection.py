@@ -61,23 +61,28 @@ class TestDetection:
         assert detection["group"] in ("gender", "sex", "ethnicity", "race")
         assert detection["positive"] in ("yes", "true", "1", "shortlisted")
 
-    def test_majority_class_default_positive(self):
-        """Majority class is default positive for all samples (F2-AC3)."""
+    def test_positive_is_semantic_or_safe_majority(self):
+        """Positive label prefers clear semantic positives, else majority minus unknown."""
         for slug, filename in SAMPLES.items():
             path = _samples_dir() / filename
             raw = path.read_bytes()
             frame, _ = read_csv(raw)
             frame, _ = clean(frame)
             detection = detect(frame)
-
-            # Verify the positive value is actually the majority
-            counts = frame[detection["outcome"]].astype(str).str.lower().value_counts()
-            majority = str(counts.idxmax())
-            assert detection["positive"] == majority, f"{slug}: positive should be majority class"
+            counts = frame[detection["outcome"]].astype(str).str.strip().str.lower().value_counts()
+            semantic = [label for label in
+                        ("yes", "true", "approved", "awarded", "shortlisted", "accepted",
+                         "selected", "admitted", "positive", "success", "succeeded",
+                         "passed", "pass", "hired", "eligible", "win", "won", "1")
+                        if label in counts.index]
+            if semantic:
+                assert detection["positive"] in semantic, slug
+            else:
+                real = counts.drop(labels=["unknown"], errors="ignore")
+                assert detection["positive"] == str(real.idxmax()), slug
 
     def test_single_value_demographic_blocked(self):
         """Single-value demographic blocks with explanation (F2-AC4)."""
-        # Create a frame with single-value demographic
         df = pd.DataFrame({
             "decision": ["approved", "denied", "approved", "denied"],
             "gender": ["male", "male", "male", "male"],  # Single value
@@ -87,7 +92,10 @@ class TestDetection:
         card = build_confirmation_card(frame, detection)
 
         warnings = card["warnings"]
-        single_value_warnings = [w for w in warnings if w["code"] == "single_value_demographic"]
+        single_value_warnings = [
+            w for w in warnings
+            if w["code"] == "ambiguous_confirmation" and w.get("field") == "group"
+        ]
         assert len(single_value_warnings) == 1
         assert "only one value" in single_value_warnings[0]["message"].lower()
         assert "fairness analysis requires at least two groups" in single_value_warnings[0]["message"].lower()

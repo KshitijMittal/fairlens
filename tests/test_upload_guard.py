@@ -24,6 +24,20 @@ def _csv(rows: int = 60) -> bytes:
     return ("a,b\n" + "".join(f"{i},{i % 3}\n" for i in range(rows))).encode()
 
 
+def test_clean_shape_guards_post_clean_minimums():
+    import pandas as pd
+
+    with pytest.raises(UploadError) as exc:
+        upload.validate_clean_shape(pd.DataFrame({"a": [1] * 49, "b": [0, 1] * 24 + [0]}))
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "too_few_rows"
+    with pytest.raises(UploadError) as exc:
+        upload.validate_clean_shape(pd.DataFrame({"a": list(range(60))}))
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "too_few_columns"
+    upload.validate_clean_shape(pd.DataFrame({"a": [1, 0] * 25, "b": list(range(50))}))
+
+
 @pytest.mark.asyncio
 async def test_missing_content_length_is_411():
     with pytest.raises(UploadError) as exc:
@@ -59,6 +73,59 @@ async def test_binary_file_is_415():
         await validate_and_read_upload(request, _file(data, "data.bin", "application/octet-stream"))
 
     assert exc.value.status_code == 415
+
+
+@pytest.mark.asyncio
+async def test_latin1_with_0x81_is_accepted():
+    data = b"group,decision\n" + b"caf\x81,approved\n" * 60
+    request = _Request({"content-length": str(len(data))})
+    _bytes, _type, frame, meta = await validate_and_read_upload(
+        request, _file(data, "latin1.csv", "text/csv"))
+    assert frame.shape == (60, 2)
+    assert meta["encoding"] == "latin-1"
+
+
+@pytest.mark.asyncio
+async def test_corrupt_binary_named_csv_is_a_sentence_not_a_crash():
+    data = b"\x00\x01\x02\x03" * 100
+    request = _Request({"content-length": str(len(data))})
+    with pytest.raises(UploadError) as exc:
+        await validate_and_read_upload(request, _file(data, "data.csv", "text/csv"))
+    assert exc.value.status_code == 415
+    detail = exc.value.detail
+    assert "traceback" not in str(detail).lower()
+    assert str(detail["detail"]) == "The file is not readable text. Upload a CSV or XLSX file."
+
+
+@pytest.mark.asyncio
+async def test_fake_xlsx_error_is_sanitised():
+    data = b"PK\x03\x04" + b"not really a workbook" * 20
+    request = _Request({"content-length": str(len(data))})
+    with pytest.raises(UploadError) as exc:
+        await validate_and_read_upload(
+            request, _file(data, "fake.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    assert exc.value.status_code == 415
+    assert str(exc.value.detail["detail"]) == (
+        "The file is not a valid Excel spreadsheet or is damaged.")
+
+
+@pytest.mark.asyncio
+async def test_over_hard_row_limit_offers_50k_sample(monkeypatch):
+    monkeypatch.setattr(upload, "MAX_ROWS", 60)
+    data = ("a,b\n" + "".join(f"{i},{i % 3}\n" for i in range(70))).encode()
+    request = _Request({"content-length": str(len(data))})
+    with pytest.raises(UploadError) as exc:
+        await validate_and_read_upload(request, _file(data, "data.csv", "text/csv"))
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "too_many_rows"
+    assert exc.value.detail["sample_offer"] == {"rows": 50_000}
+    assert "50,000" in exc.value.detail["detail"]
+
+    # Accepting the offered sample lets the file through the hard row guard.
+    _bytes, _type, frame, _meta = await validate_and_read_upload(
+        request, _file(data, "data.csv", "text/csv"), allow_oversize=True)
+    assert frame.shape == (70, 2)
 
 
 @pytest.mark.asyncio

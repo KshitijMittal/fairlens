@@ -4,7 +4,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.services.parsing import read_csv, clean, detect, build_confirmation_card, ParseError
+from app.services.parsing import (ConfirmationError, ParseError, build_confirmation_card,
+                                  clean, column_summary, detect, positive_for, read_csv,
+                                  text_labels, validate_confirmations)
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
@@ -122,6 +124,117 @@ class TestClean:
         assert list(frame.columns) == ["decision", "gender", "age_group"]
         assert stats["originals"] == ["Decision ", " Gender", "Age Group"]
 
+    def test_duplicate_normalized_headers_are_made_unique(self):
+        """Headers that collide after normalisation get a numeric suffix."""
+        df = pd.DataFrame({"Group Name": ["a", "b"], "group_name": ["c", "d"]})
+        frame, _ = clean(df)
+        assert list(frame.columns) == ["group_name", "group_name_2"]
+
+    def test_numeric_labels_drop_trailing_zero(self):
+        series = pd.Series([1.0, 0.0, None])
+        assert list(text_labels(series)) == ["1", "0", "unknown"]
+
+
+class TestConfirmationValidation:
+    """Validation and edge cases for confirmed mappings (F2-AC4)."""
+
+    def _frame(self):
+        return pd.DataFrame({
+            "decision": ["approved", "denied"] * 5,
+            "gender": ["male", "female"] * 5,
+            "single": ["only"] * 10,
+        })
+
+    def test_blank_positive_is_rejected(self):
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(self._frame(), {
+                "outcome": "decision", "positive": " ", "group": "gender"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "positive"
+
+    def test_unknown_columns_use_validation_error(self):
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(self._frame(), {
+                "outcome": "nope", "positive": "approved", "group": "gender"})
+        assert exc.value.code == "validation_error"
+        assert exc.value.field == "outcome"
+
+    def test_same_column_is_rejected(self):
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(self._frame(), {
+                "outcome": "decision", "positive": "approved", "group": "decision"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "group"
+
+    def test_single_value_outcome_and_group_are_rejected(self):
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(self._frame(), {
+                "outcome": "single", "positive": "only", "group": "gender"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "outcome"
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(self._frame(), {
+                "outcome": "decision", "positive": "approved", "group": "single"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "group"
+
+    def test_positive_must_exist(self):
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(self._frame(), {
+                "outcome": "decision", "positive": "maybe", "group": "gender"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "positive"
+
+    def test_outcome_needs_five_rows_of_each_class(self):
+        df = pd.DataFrame({
+            "decision": ["yes"] * 5 + ["no"] * 4,
+            "gender": ["a", "b"] * 4 + ["a"],
+        })
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(df, {
+                "outcome": "decision", "positive": "yes", "group": "gender"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "positive"
+
+    def test_more_than_ten_groups_is_rejected(self):
+        df = pd.DataFrame({
+            "decision": ["yes", "no"] * 30,
+            "gender": [f"g{i % 11}" for i in range(60)],
+        })
+        with pytest.raises(ConfirmationError) as exc:
+            validate_confirmations(df, {
+                "outcome": "decision", "positive": "yes", "group": "gender"})
+        assert exc.value.code == "ambiguous_confirmation"
+        assert exc.value.field == "group"
+
+    def test_numeric_age_group_allowed_with_age_banding(self):
+        df = pd.DataFrame({
+            "decision": ["yes", "no"] * 30,
+            "age": [20 + i for i in range(60)],
+        })
+        with pytest.raises(ConfirmationError):
+            validate_confirmations(df, {
+                "outcome": "decision", "positive": "yes", "group": "age"})
+        outcome, positive, group = validate_confirmations(df, {
+            "outcome": "decision", "positive": "yes", "group": "age",
+            "age_banding": True})
+        assert (outcome, positive, group) == ("decision", "yes", "age")
+
+    def test_positive_prefers_semantic_label_over_majority(self):
+        df = pd.DataFrame({"decision": ["no", "no", "no", "yes"]})
+        assert positive_for(df, "decision") == "yes"
+
+    def test_positive_falls_back_to_majority_excluding_unknown(self):
+        df = pd.DataFrame({"decision": ["unknown"] * 5 + ["alpha", "alpha", "beta"]})
+        assert positive_for(df, "decision") == "alpha"
+
+    def test_column_summary_exposes_values_for_small_columns(self):
+        summary = column_summary(self._frame())
+        assert summary["columns"] == ["decision", "gender", "single"]
+        assert summary["nunique"]["gender"] == 2
+        assert {item["value"] for item in summary["column_values"]["decision"]} == {
+            "approved", "denied"}
+
 
 class TestDetect:
     """Tests for deterministic column detection (F2)."""
@@ -152,8 +265,8 @@ class TestDetect:
     def test_raises_when_cannot_detect(self):
         """Raises ParseError with sentence when detection fails."""
         df = pd.DataFrame({
-            "a": [1, 2, 3],
-            "b": [4, 5, 6],
+            "a": list(range(30)),
+            "b": list(range(30, 60)),
         })
         with pytest.raises(ParseError) as exc:
             detect(df)
@@ -184,7 +297,8 @@ class TestConfirmationCard:
         assert card["age_banding"]["column"] == "age"
         assert "region" in card["factor_columns"]
         # Equal group sizes are not a single-value demographic.
-        assert not any(w["code"] == "single_value_demographic" for w in card["warnings"])
+        assert not any(w["code"] == "ambiguous_confirmation" and w.get("field") == "group"
+                       for w in card["warnings"])
 
     def test_single_value_demographic_blocks(self):
         """Single-value demographic column produces warning (F2-AC4)."""
@@ -196,7 +310,8 @@ class TestConfirmationCard:
         card = build_confirmation_card(df, detection)
 
         warnings = card["warnings"]
-        assert any(w["code"] == "single_value_demographic" for w in warnings)
+        assert any(w["code"] == "ambiguous_confirmation" and w.get("field") == "group"
+                   for w in warnings)
 
     def test_majority_class_is_default_positive(self):
         """Majority class is the default positive and card says so (F2-AC3)."""

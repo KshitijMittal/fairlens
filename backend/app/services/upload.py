@@ -33,24 +33,28 @@ ALLOWED_MIME_TYPES = {
 CSV_SNIFF_BYTES = 8192
 
 
+MAX_SAMPLE_ROWS = 50_000
+
+
 class UploadError(HTTPException):
     """Upload validation error with proper RFC 9457 code."""
 
-    def __init__(self, code: str, title: str, detail: str, status: int):
-        super().__init__(
-            status_code=status,
-            detail={
-                "type": f"urn:fairlens:error:{code}",
-                "title": title,
-                "status": status,
-                "detail": detail,
-                "code": code,
-            },
-        )
+    def __init__(self, code: str, title: str, detail: str, status: int, **extra):
+        body = {
+            "type": f"urn:fairlens:error:{code}",
+            "title": title,
+            "status": status,
+            "detail": detail,
+            "code": code,
+            "fields": [],
+        }
+        body.update(extra)
+        super().__init__(status_code=status, detail=body)
 
 
 async def validate_and_read_upload(
-    request: Request, file: UploadFile, sheet: str | None = None
+    request: Request, file: UploadFile, sheet: str | None = None,
+    allow_oversize: bool = False,
 ) -> tuple[bytes, str, pd.DataFrame, dict]:
     """
     Validate upload and return (file_bytes, file_type, frame, parse_metadata).
@@ -115,13 +119,14 @@ async def validate_and_read_upload(
     frame, parse_meta = _read_table(file_bytes, file_type, sheet)
 
     # 5. Row and column caps
-    if frame.shape[0] > MAX_ROWS:
+    if frame.shape[0] > MAX_ROWS and not allow_oversize:
         raise UploadError(
             "too_many_rows",
             "Too many rows",
             f"The file has {frame.shape[0]:,} rows. The maximum is {MAX_ROWS:,}. "
-            "Split the file and analyse the parts.",
+            f"You can analyse a random {MAX_SAMPLE_ROWS:,}-row sample instead.",
             422,
+            sample_offer={"rows": MAX_SAMPLE_ROWS},
         )
     if frame.shape[1] > MAX_COLUMNS:
         raise UploadError(
@@ -146,6 +151,26 @@ async def validate_and_read_upload(
         )
 
     return file_bytes, file_type, frame, parse_meta
+
+
+def validate_clean_shape(frame: pd.DataFrame) -> None:
+    """Re-check row/column minimums after clean() drops duplicates and empty columns."""
+    if frame.shape[0] < 50:
+        raise UploadError(
+            "too_few_rows",
+            "Too few rows",
+            f"After removing duplicate rows, the file has {frame.shape[0]} rows. "
+            "At least 50 rows are required.",
+            422,
+        )
+    if frame.shape[1] < 2:
+        raise UploadError(
+            "too_few_columns",
+            "Too few columns",
+            f"After removing empty columns, the file has {frame.shape[1]} usable columns. "
+            "At least 2 are required.",
+            422,
+        )
 
 
 def _detect_file_type(file_bytes: bytes, ext: str, mime_type: str) -> str:
@@ -219,16 +244,15 @@ def _read_table(file_bytes: bytes, file_type: str,
         headers = [str(h).strip().lower().replace(" ", "_") if h is not None else f"col_{i}"
                    for i, h in enumerate(rows[0])]
         frame = pd.DataFrame(rows[1:], columns=headers)
-        frame = frame.drop(columns=[c for c in frame.columns if frame[c].isna().all()])
         return frame, {"encoding": "xlsx", "delimiter": "n/a",
                        "sheet": sheet.title, "sheet_names": wb.sheetnames}
     except UploadError:
         raise
-    except Exception as exc:
+    except Exception:
         raise UploadError(
             "unsupported_file",
             "Could not parse XLSX",
-            f"The file is not a valid Excel spreadsheet: {exc}",
+            "The file is not a valid Excel spreadsheet or is damaged.",
             415,
         )
 
