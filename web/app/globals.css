@@ -652,6 +652,11 @@ main > .section {
   cursor: not-allowed;
 }
 
+.input::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
 @media (max-width: 640px) {
   .input,
   .select {
@@ -3924,9 +3929,12 @@ details[open] .check__code::after {
   .upload,
   .footer,
   .stepper,
-  .confirm__actions,
-  .repairs__controls {
+  .confirm__actions {
     display: none;
+  }
+
+  .repairs__controls {
+    display: none !important;
   }
 
   .report {

@@ -60,5 +60,27 @@ for (const theme of ["light", "dark"] as const) {
       .toBeGreaterThanOrEqual(4.5);
     expect(await ratio(page, tokens.canvas, tokens.accent), "accent on canvas")
       .toBeGreaterThanOrEqual(4.5);
+
+    await page.getByTestId("chat").locator("summary").click();
+    const chatInput = page.getByPlaceholder("Why did it fail?");
+    await expect(chatInput).toBeVisible();
+    const chatContrast = await chatInput.evaluate((node) => {
+      const parse = (color: string) => {
+        const values = color.match(/[\d.]+/g)?.map(Number) ?? [];
+        return values.slice(0, 3).map((channel) => {
+          const c = channel / 255;
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+      };
+      const luminance = (color: string) => {
+        const [r, g, b] = parse(color);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const background = getComputedStyle(node).backgroundColor;
+      const foreground = getComputedStyle(node, "::placeholder").color;
+      const [a, b] = [luminance(background), luminance(foreground)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    });
+    expect(chatContrast, "chat placeholder contrast").toBeGreaterThanOrEqual(4.5);
   });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiError } from "@/lib/apiError";
 
@@ -40,6 +40,7 @@ export default function ReportActions({
   token?: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [shares, setShares] = useState<ShareRow[]>([]);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -66,6 +67,18 @@ export default function ReportActions({
   useEffect(() => {
     if (!viewer) loadShares();
   }, [loadShares, viewer]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setMenuOpen(false);
+      menuTriggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
 
   function printReport(mode: "short" | "full") {
     document.documentElement.dataset.print = mode;
@@ -164,6 +177,7 @@ export default function ReportActions({
       <div className="report-actions__bar">
         <div className="report-actions__menu-wrap">
           <button
+            ref={menuTriggerRef}
             type="button"
             className="btn btn--secondary"
             aria-haspopup="menu"
