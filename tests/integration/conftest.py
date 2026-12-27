@@ -18,6 +18,10 @@ TEST_URL = os.environ.get(
 os.environ["DATABASE_URL"] = TEST_URL
 os.environ["DATABASE_URL_UNPOOLED"] = TEST_URL
 os.environ["ENV"] = "test"
+# Host .env provider keys must not leak into tests (e.g. google flag, LLM calls).
+for _key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "BREVO_API_KEY",
+             "BREVO_SENDER", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+    os.environ[_key] = ""
 
 from app.services import engine  # noqa: E402
 

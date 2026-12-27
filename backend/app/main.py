@@ -13,6 +13,7 @@ from app.api.auth import GOOGLE_SCOPES, SENSITIVE_GOOGLE_SCOPES
 from app.auth.sessions import optional_user
 from app.core import result_cache
 from app.core.config import settings
+from app.core.problems import install_error_handlers, problem_body
 from app.core.settings import ENGINE_VERSION
 from app.db import Repository, close_pool, get_pool, init_db
 from app.services import engine, llm, rate_limit
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="FairLens", version=ENGINE_VERSION, lifespan=lifespan)
+install_error_handlers(app)
 
 # Include routers
 app.include_router(auth.router)
@@ -58,8 +60,8 @@ app.include_router(shares.router)
 def problem(request: Request, status: int, code: str, title: str, detail: str) -> JSONResponse:
     return JSONResponse(
         status_code=status,
-        content={"type": f"urn:fairlens:error:{code}", "title": title, "status": status,
-                 "detail": detail, "instance": request.url.path, "code": code},
+        content={**problem_body(code, title, status, detail),
+                 "instance": request.url.path},
     )
 
 

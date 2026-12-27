@@ -88,7 +88,7 @@ def test_wrong_file_is_refused_before_any_model_runs():
                             "text/csv")},
             data={"drop_columns": "[]"})
         assert res.status_code == 422
-        assert res.json()["detail"]["code"] == "file_mismatch"
+        assert res.json()["code"] == "file_mismatch"
 
 
 def test_anonymous_sample_repairs_stay_in_memory():

@@ -8,6 +8,44 @@
             "title": "File",
             "type": "string"
           },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "positive": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Positive"
+          },
+          "sample": {
+            "default": false,
+            "title": "Sample",
+            "type": "boolean"
+          },
           "sheet": {
             "anyOf": [
               {
@@ -790,7 +828,7 @@
     },
     "/v1/analyses/inspect": {
       "post": {
-        "description": "Parse and validate an uploaded file, return the confirmation card.\n\nNo authentication and no storage: the rows live only for this request.",
+        "description": "Parse and validate an uploaded file, return the confirmation card.\n\nNo authentication and no storage: the rows live only for this request.\nExplicit outcome/group/positive form fields let the user map columns when\nautomatic detection cannot.",
         "operationId": "inspect_v1_analyses_inspect_post",
         "requestBody": {
           "content": {

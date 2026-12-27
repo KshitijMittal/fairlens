@@ -18,13 +18,17 @@ from pydantic import BaseModel
 from app.api.auth import require_user
 from app.auth.sessions import optional_user
 from app.core import repair_cache, result_cache
-from app.core.settings import SAMPLING_THRESHOLD
+from app.core.problems import problem_body
+from app.core.settings import ANALYSIS_BUDGET_SECONDS, SAMPLING_THRESHOLD
 from app.db import Repository
 from app.services import engine, llm, rate_limit, repairs
-from app.services.parsing import (build_confirmation_card, clean, detect, ParseError,
-                                  read_csv)
+from app.services.engine import AnalysisBudgetExceeded
+from app.services.parsing import (ConfirmationError, ParseError, build_confirmation_card,
+                                  clean, column_summary, detect, positive_for, read_csv,
+                                  validate_confirmations)
 from app.services.samples import read_sample
-from app.services.upload import compute_sha256, validate_and_read_upload
+from app.services.upload import (MAX_ROWS, MAX_SAMPLE_ROWS, compute_sha256,
+                                 validate_and_read_upload, validate_clean_shape)
 
 logger = logging.getLogger(__name__)
 
@@ -49,34 +53,71 @@ class InspectResponse(BaseModel):
     metadata: dict
 
 
-def _problem(code: str, title: str, status: int, detail: str) -> dict:
-    return {"type": f"urn:fairlens:error:{code}", "title": title,
-            "status": status, "detail": detail, "code": code}
+def _problem(code: str, title: str, status: int, detail: str,
+             fields: list[str] | None = None, **extra) -> dict:
+    return {**problem_body(code, title, status, detail, fields=fields), **extra}
+
+
+BUDGET_DETAIL = (
+    f"The analysis took longer than the {ANALYSIS_BUDGET_SECONDS}-second budget. "
+    "Analyse a random sample of the file or drop some columns and try again."
+)
+
+
+def _check_deadline(deadline: float | None) -> None:
+    if deadline is not None and time.monotonic() > deadline:
+        raise AnalysisBudgetExceeded()
 
 
 @router.post("/inspect")
 async def inspect(request: Request, file: UploadFile = File(...),
-                  sheet: str | None = Form(None)) -> InspectResponse:
+                  sheet: str | None = Form(None),
+                  outcome: str | None = Form(None),
+                  group: str | None = Form(None),
+                  positive: str | None = Form(None),
+                  sample: bool = Form(False)) -> InspectResponse:
     """Parse and validate an uploaded file, return the confirmation card.
 
     No authentication and no storage: the rows live only for this request.
+    Explicit outcome/group/positive form fields let the user map columns when
+    automatic detection cannot.
     """
-    file_bytes, file_type, frame, parse_meta = await validate_and_read_upload(request, file, sheet)
+    file_bytes, file_type, frame, parse_meta = await validate_and_read_upload(
+        request, file, sheet, allow_oversize=sample)
     frame, clean_stats = clean(frame)
+    validate_clean_shape(frame)
+    summary = column_summary(frame)
 
     try:
-        detection = detect(frame)
+        if outcome is not None or group is not None or positive is not None:
+            if not outcome or not outcome.strip():
+                raise ConfirmationError("validation_error", "Choose an outcome column.", "outcome")
+            if not group or not group.strip():
+                raise ConfirmationError("validation_error", "Choose a group column.", "group")
+            chosen_positive = (positive.strip() if positive and positive.strip()
+                               else positive_for(frame, outcome.strip()))
+            detection = {"outcome": outcome.strip(), "group": group.strip(),
+                         "positive": chosen_positive}
+            outcome_col, positive_val, group_col = validate_confirmations(frame, detection)
+            detection = {"outcome": outcome_col, "positive": positive_val, "group": group_col}
+        else:
+            detection = detect(frame)
+            outcome_col, positive_val, group_col = validate_confirmations(frame, detection)
+            detection = {"outcome": outcome_col, "positive": positive_val, "group": group_col}
+    except ConfirmationError as exc:
+        raise HTTPException(status_code=422, detail=_problem(
+            exc.code, "Invalid confirmation", 422, exc.detail,
+            fields=[exc.field] if exc.field else [], **summary))
     except ParseError as exc:
-        raise HTTPException(status_code=422,
-                            detail=_problem("ambiguous_confirmation", "Cannot auto-detect columns",
-                                            422, str(exc)))
+        raise HTTPException(status_code=422, detail=_problem(
+            "ambiguous_confirmation", "Cannot auto-detect columns", 422, str(exc), **summary))
     card = build_confirmation_card(frame, detection)
 
     metadata = {
         "rows": frame.shape[0],
         "columns": frame.shape[1],
         "column_names": list(frame.columns),
-        "dtypes": {c: str(frame[c].dtype) for c in frame.columns},
+        **summary,
         "parse": parse_meta,
         "clean": clean_stats,
         "sha256": compute_sha256(file_bytes),
@@ -90,10 +131,12 @@ async def inspect(request: Request, file: UploadFile = File(...),
 
 
 def _execute(request: Request, file_bytes: bytes, frame, clean_stats: dict,
-             confirmations: dict, filename: str, user_id: uuid.UUID, progress=None) -> dict:
+             confirmations: dict, filename: str, user_id: uuid.UUID, progress=None,
+             deadline: float | None = None) -> dict:
     """Run the engine and store the result. Called from a worker thread or inline."""
     result = engine.run(file_bytes, filename, confirmations=confirmations, frame=frame,
-                        clean_stats=clean_stats, progress=progress)
+                        clean_stats=clean_stats, progress=progress, deadline=deadline)
+    _check_deadline(deadline)
     result["id"] = str(uuid.uuid4())
     result["dataset"]["name"] = filename
     result["dataset"]["sha256"] = compute_sha256(file_bytes)
@@ -101,6 +144,7 @@ def _execute(request: Request, file_bytes: bytes, frame, clean_stats: dict,
     result["dataset"]["sheet"] = confirmations.get("sheet")
     repo = request.app.state.repo
     generated = llm.generate_narrative(result, repo=repo)
+    _check_deadline(deadline)
     repo.create_analysis(result, user_id)
     result["narrative"] = llm.narrative_payload(generated)
     llm.remember_narrative(repo, result, generated)
@@ -111,6 +155,7 @@ async def _stream(request: Request, file_bytes: bytes, frame, clean_stats: dict,
                   confirmations: dict, filename: str, user_id: uuid.UUID):
     """Yield NDJSON frames while the engine works in a worker thread (TRD 7.2)."""
     events: queue.Queue = queue.Queue()
+    deadline = time.monotonic() + ANALYSIS_BUDGET_SECONDS
 
     def progress(index: int) -> None:
         events.put(("stage", {"stage": STAGES[index - 1][0], "index": index,
@@ -119,7 +164,11 @@ async def _stream(request: Request, file_bytes: bytes, frame, clean_stats: dict,
     def work() -> None:
         try:
             result = _execute(request, file_bytes, frame, clean_stats, confirmations,
-                              filename, user_id, progress)
+                              filename, user_id, progress, deadline=deadline)
+        except AnalysisBudgetExceeded:
+            events.put(("error", {"problem": _problem(
+                "analysis_budget_exceeded", "Analysis budget exceeded", 504, BUDGET_DETAIL)}))
+            return
         except Exception:
             logger.exception("Analysis run failed")
             events.put(("error", {"problem": _problem(
@@ -134,6 +183,11 @@ async def _stream(request: Request, file_bytes: bytes, frame, clean_stats: dict,
 
     last_ping = time.monotonic()
     while True:
+        if time.monotonic() > deadline:
+            yield json.dumps({"event": "error", "problem": _problem(
+                "analysis_budget_exceeded", "Analysis budget exceeded", 504,
+                BUDGET_DETAIL)}) + "\n"
+            return
         try:
             event, body = events.get_nowait()
         except queue.Empty:
@@ -160,34 +214,61 @@ async def run_analysis(
     assert user_id is not None
     try:
         data = json.loads(confirmations)
+        if not isinstance(data, dict):
+            raise TypeError
         for key in ("outcome", "positive", "group"):
             data[key]
         confirmations_dict = data
     except (json.JSONDecodeError, KeyError, TypeError):
         raise HTTPException(status_code=422, detail=_problem(
-            "invalid_confirmation", "Invalid confirmation", 422,
-            "The confirmation must name the outcome, positive value and group column."))
+            "ambiguous_confirmation", "Invalid confirmation", 422,
+            "The confirmation must name the outcome, positive value and group column.",
+            fields=["outcome", "positive", "group"]))
 
     filename = file.filename or "upload.csv"
-    file_bytes, _file_type, frame, _parse_meta = await validate_and_read_upload(
-        request, file, confirmations_dict.get("sheet"))
-    frame, clean_stats = clean(frame)
-
-    group_col = confirmations_dict["group"]
-    if group_col not in frame.columns or frame[group_col].nunique(dropna=True) < 2:
+    sampling = confirmations_dict.get("sampling")
+    if sampling is not None and not isinstance(sampling, dict):
         raise HTTPException(status_code=422, detail=_problem(
-            "single_value_demographic", "Only one group", 422,
-            f"The demographic column '{group_col}' must contain at least two distinct values."))
+            "validation_error", "Invalid sampling choice", 422,
+            "The sampling choice must be an object with an enabled flag.",
+            fields=["sampling"]))
+    sampling_requested = bool(sampling and sampling.get("enabled"))
+    file_bytes, _file_type, frame, _parse_meta = await validate_and_read_upload(
+        request, file, confirmations_dict.get("sheet"), allow_oversize=sampling_requested)
+    frame, clean_stats = clean(frame)
+    validate_clean_shape(frame)
 
-    if len(frame) > SAMPLING_THRESHOLD and not (confirmations_dict.get("sampling") or {}).get("enabled"):
+    try:
+        outcome_col, positive, group_col = validate_confirmations(frame, confirmations_dict)
+    except ConfirmationError as exc:
+        raise HTTPException(status_code=422, detail=_problem(
+            exc.code, "Invalid confirmation", 422, exc.detail,
+            fields=[exc.field] if exc.field else []))
+    confirmations_dict = {**confirmations_dict, "outcome": outcome_col,
+                          "positive": positive, "group": group_col}
+
+    if len(frame) > SAMPLING_THRESHOLD and not sampling_requested:
         raise HTTPException(status_code=422, detail=_problem(
             "sampling_required", "Sampling choice required", 422,
             f"The file has {len(frame):,} rows. Choose a {SAMPLING_THRESHOLD:,}-row sample "
             "before running."))
+    if sampling_requested:
+        # Only the offered random sample size is supported, whatever the client sent.
+        confirmations_dict = {**confirmations_dict,
+                              "sampling": {**sampling, "enabled": True,
+                                           "size": MAX_SAMPLE_ROWS}}
 
     if not STREAMING_ENABLED:
-        return JSONResponse(content=_execute(request, file_bytes, frame, clean_stats,
-                                           confirmations_dict, filename, user_id))
+        deadline = time.monotonic() + ANALYSIS_BUDGET_SECONDS
+        try:
+            result = await asyncio.wait_for(
+                asyncio.to_thread(_execute, request, file_bytes, frame, clean_stats,
+                                  confirmations_dict, filename, user_id, None, deadline),
+                timeout=ANALYSIS_BUDGET_SECONDS)
+        except (asyncio.TimeoutError, AnalysisBudgetExceeded):
+            raise HTTPException(status_code=504, detail=_problem(
+                "analysis_budget_exceeded", "Analysis budget exceeded", 504, BUDGET_DETAIL))
+        return JSONResponse(content=result)
 
     return StreamingResponse(
         _stream(request, file_bytes, frame, clean_stats, confirmations_dict, filename, user_id),
@@ -343,6 +424,7 @@ async def run_repairs(
     outcome = confirmation["outcome"]["column"]
     group = confirmation["groups"]["column"]
     frame, clean_stats = clean(raw_frame)
+    validate_clean_shape(frame)
     if outcome not in frame.columns or group not in frame.columns:
         raise _repair_error("file_mismatch", "Different columns", 422,
                             "This file does not have the analysed outcome and group columns.")
