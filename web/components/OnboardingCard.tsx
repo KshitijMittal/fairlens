@@ -138,7 +138,7 @@ export default function OnboardingCard() {
             <p id="onboard-sub" className="small muted">
               {step === 1
                 ? "Add your name, role and primary use to continue."
-                : "These details help tailor FairLens. You can change them later in Account, or skip for now."}
+                : "These optional details are saved to your account. You can change them later in Account, or skip for now."}
             </p>
             <div className="onboard__progress" aria-hidden="true">
               <span data-active={step === 1 || undefined} />

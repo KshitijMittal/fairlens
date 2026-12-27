@@ -46,7 +46,12 @@ export function scrollTopAndBlink(): void {
   const started = performance.now();
   window.scrollTo({ top: 0, behavior: "smooth" });
   const settle = () => {
-    if (window.scrollY <= 1 || performance.now() - started > 2500) {
+    if (window.scrollY <= 1) {
+      blink();
+      return;
+    }
+    if (performance.now() - started > 6000) {
+      window.scrollTo(0, 0);
       blink();
       return;
     }

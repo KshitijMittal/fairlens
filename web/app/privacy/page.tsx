@@ -24,6 +24,7 @@ const SECTIONS = [
       "Verdict, five check states, figures, confidence intervals and per-group metrics.",
       "Report text, the generated narrative and the owner's chat messages.",
       "Your e-mail address, password hash or Google subject, and hashed session tokens.",
+      "Optional profile details you enter: display name, job title, role, organisation, sector, team size, primary use and experience level.",
       "Share links, stored only as SHA-256 token hashes until revoked.",
     ],
   },

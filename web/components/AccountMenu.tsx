@@ -3,7 +3,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { useAuth, type User } from "@/components/AuthProvider";
 
@@ -71,12 +71,27 @@ export default function AccountMenu({ user }: { user: User }) {
     panelRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, [open]);
 
+  // WebKit does not focus a button on click, so Escape must close the menu
+  // from a document listener rather than only from the trigger or panel.
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setError(null);
+      setOpen(false);
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open]);
+
   const close = () => {
     setError(null);
     setOpen(false);
   };
 
-  function onTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+  function onTriggerKeyDown(event: ReactKeyboardEvent<HTMLButtonElement>) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       focusOnOpen.current = true;
@@ -86,19 +101,9 @@ export default function AccountMenu({ user }: { user: User }) {
         setOpen(true);
       }
     }
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      close();
-    }
   }
 
-  function onPanelKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-      triggerRef.current?.focus();
-      return;
-    }
+  function onPanelKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     const items = Array.from(
       panelRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [],
     );

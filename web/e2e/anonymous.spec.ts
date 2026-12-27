@@ -22,6 +22,7 @@ test("the footer carries site navigation and legal links without overflowing a p
 }) => {
   await page.setViewportSize({ width: 360, height: 780 });
   await page.goto("/");
+  await page.waitForLoadState("networkidle");
   const footer = page.getByTestId("site-footer");
   await expect(footer).toBeVisible();
   await expect(footer.getByRole("navigation", { name: "Footer" })).toBeVisible();
@@ -35,5 +36,5 @@ test("the footer carries site navigation and legal links without overflowing a p
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
   await page.locator(".appbar a.brand").click();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-  await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 4000 }).toBe(0);
+  await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 8000 }).toBe(0);
 });

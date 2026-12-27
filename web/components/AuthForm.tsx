@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import PasswordField, { passwordProblems } from "@/components/PasswordField";
@@ -26,6 +26,7 @@ export default function AuthForm({
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [google, setGoogle] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
 
   useEffect(() => {
     fetch("/api/v1/auth/providers")
@@ -33,6 +34,10 @@ export default function AuthForm({
       .then((body) => setGoogle(Boolean(body?.google)))
       .catch(() => setGoogle(false));
   }, []);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -111,7 +116,11 @@ export default function AuthForm({
         <PasswordField id="auth-password" value={password} onChange={setPassword} submitted={submitted} />
       )}
 
-      {error && <p className="notice">{error}</p>}
+      {error && (
+        <p className="notice" role="alert" tabIndex={-1} ref={errorRef}>
+          {error}
+        </p>
+      )}
 
       <button type="submit" disabled={busy} className="btn btn--primary btn--wide">
         {busy
