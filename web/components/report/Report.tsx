@@ -456,11 +456,9 @@ export default function Report({ result, viewer = false, token }: {
         <div className="aside__block">
           <p className="label">Dataset</p>
           <p className="aside__file">{result.dataset.name}</p>
-          <p className="small muted">
+          <p className="aside__meta">
             {result.dataset.rows.toLocaleString("en-US")} rows · {result.dataset.columns} columns
           </p>
-          <p className="small muted">engine {result.engine_version}</p>
-          <p className="small muted">{created}</p>
         </div>
       </aside>
     </main>
