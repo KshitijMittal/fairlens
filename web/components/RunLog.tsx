@@ -61,7 +61,7 @@ export default function RunLog({
 
         if (!res.ok) {
           const body = await res.json().catch(() => null);
-          throw new Error(apiError(body, res.status));
+          throw new Error(apiError(body, res.status, res.headers.get("Retry-After")));
         }
 
         const reader = res.body?.getReader();

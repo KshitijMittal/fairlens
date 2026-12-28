@@ -2,7 +2,18 @@
 // sentence). Older mocks and FastAPI validation errors may still carry a
 // string, a list, or a nested `detail` object, so every caller goes through
 // here and never renders "[object Object]".
-export function apiError(body: unknown, status: number): string {
+export function apiError(
+  body: unknown,
+  status: number,
+  retryAfter?: string | null,
+): string {
+  if (status === 429 && retryAfter) {
+    const seconds = Number(retryAfter);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      const minutes = Math.ceil(seconds / 60);
+      return `Too many requests. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+    }
+  }
   const obj = body as { detail?: unknown } | null;
   const detail = obj?.detail;
   if (typeof detail === "string") return detail;

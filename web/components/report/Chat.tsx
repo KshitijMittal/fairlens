@@ -77,7 +77,7 @@ export default function Chat({
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(apiError(body, res.status));
+        setError(apiError(body, res.status, res.headers.get("Retry-After")));
         return;
       }
       setMessages((rows) => [...rows, {

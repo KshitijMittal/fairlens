@@ -58,7 +58,7 @@ export default function AuthForm({
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        setError(apiError(body, res.status));
+        setError(apiError(body, res.status, res.headers.get("Retry-After")));
         return;
       }
       onSuccess();

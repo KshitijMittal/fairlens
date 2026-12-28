@@ -17,7 +17,7 @@ export default function SampleRunButton({ slug, label }: { slug: string; label: 
       const res = await fetch(`/api/v1/dev/sample/${slug}`, { method: "POST" });
       if (!res.ok) {
         const body = await res.json().catch(() => null);
-        setError(apiError(body, res.status));
+        setError(apiError(body, res.status, res.headers.get("Retry-After")));
         return;
       }
       const payload = await res.json();

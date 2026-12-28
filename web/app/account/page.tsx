@@ -193,7 +193,7 @@ export default function AccountPage() {
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
-        setPasswordError(apiError(body, res.status));
+        setPasswordError(apiError(body, res.status, res.headers.get("Retry-After")));
         return;
       }
       setPasswordMessage(body?.message ?? "Password changed. Other sessions have been signed out.");

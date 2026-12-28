@@ -41,7 +41,7 @@ export default function ResetPage() {
       });
       if (!res.ok) {
         const payload = await res.json().catch(() => null);
-        setError(apiError(payload, res.status));
+        setError(apiError(payload, res.status, res.headers.get("Retry-After")));
         return false;
       }
       return true;
