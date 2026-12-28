@@ -17,6 +17,39 @@ test("a signed-out dropzone issues no upload request", async ({ page }) => {
   expect(uploads).toBe(0);
 });
 
+test("usage limits and the retry wait are shown before and after a sample is refused", async ({
+  page,
+}) => {
+  const headers = { "Retry-After": "125" };
+  await page.route("**/api/v1/dev/sample/scholarship", (route) =>
+    route.fulfill({
+      status: 429,
+      headers,
+      contentType: "application/json",
+      body: JSON.stringify({
+        type: "urn:fairlens:error:rate_limited",
+        title: "Too many requests",
+        status: 429,
+        detail: "Too many requests. Try again later.",
+        code: "rate_limited",
+      }),
+    }),
+  );
+
+  await page.goto("/");
+  await expect(page.locator("#analyse")).toContainText("5 sample runs/hour");
+  await expect(page.locator("#samples")).toContainText("5-per-hour signed-out limit");
+  await page.getByTestId("run-scholarship").click();
+  await expect(page.getByTestId("card-scholarship").locator(".notice"))
+    .toHaveText("Too many requests. Try again in 3 minutes.");
+
+  await page.locator("#faq summary", { hasText: "Are there usage limits?" }).click();
+  await expect(page.locator("#faq")).toContainText("If a network has used its 5 signed-out runs");
+  await page.goto("/privacy#limits");
+  await expect(page.locator("body")).toContainText("Usage limits");
+  await expect(page.locator("body")).toContainText("20 per hour when signed in");
+});
+
 test("the footer carries site navigation and legal links without overflowing a phone", async ({
   page,
 }) => {

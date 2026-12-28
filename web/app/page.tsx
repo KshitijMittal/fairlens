@@ -213,6 +213,10 @@ const FAQS = [
     a: "Samples run without an account. To analyse your own CSV or XLSX you need an account so the report can be attached to you and deleted later. Uploads are still processed in memory, never archived.",
   },
   {
+    q: "Are there usage limits?",
+    a: "Yes. Signed out, you can run 5 analyses per hour per network, samples included. Signed in, you can run 20 per hour per account. If a network has used its 5 signed-out runs, runs from that network wait for the hour to reset even after signing in, so shared connections can hit the limit together. Report chat is capped at 60 questions per hour. Limits reset at the start of each clock hour, and the error message tells you how many minutes remain.",
+  },
+  {
     q: "What kind of file does it need?",
     a: "A CSV or XLSX up to 50 MB with a column you want to treat as the outcome and a group column to compare. FairLens inspects the file first and asks you to confirm the outcome, its positive value and the groups before anything is scored.",
   },
@@ -560,6 +564,9 @@ export default function Home() {
               <p className="small upload__constraints">
                 CSV or XLSX &middot; up to 50 MB &middot; read in memory, not kept
               </p>
+              <p className="small upload__constraints" style={{ marginTop: 4 }}>
+                Limits: 5 sample runs/hour per network signed out &middot; 20 analyses/hour signed in
+              </p>
               {error && (
                 <p className="notice" style={{ marginTop: 12 }}>
                   {error}
@@ -772,7 +779,8 @@ export default function Home() {
             <h2>Three datasets, three known answers</h2>
           </div>
           <p className="section__intro">
-            Run one to see the full report without uploading anything. No account needed.
+            Run one to see the full report without uploading anything. No account needed; sample
+            runs count toward the 5-per-hour signed-out limit per network.
           </p>
         </div>
 

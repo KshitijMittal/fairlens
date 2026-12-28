@@ -36,6 +36,15 @@ const SECTIONS = [
     ],
   },
   {
+    id: "limits",
+    title: "Usage limits",
+    body: [
+      "Analyses are limited to 5 per hour when signed out and 20 per hour when signed in. The signed-out limit is counted per network (IP address) and includes sample runs; once a network has used its 5 signed-out runs, further runs from that network wait for the hour to reset, even after signing in.",
+      "Report chat is limited to 60 questions per hour. Password-reset e-mails are limited to 3 per hour per address, account sign-ups to 5 per hour per address, failed sign-ins to 10 per hour per network and e-mail, and failed password changes to 5 per hour per account. Limits reset at the start of each clock hour; when one is reached, the error says how many minutes remain.",
+      "IP- and e-mail-based rate-limit keys are stored as a peppered SHA-256 hash, never raw; signed-in analysis and chat buckets store only your account id. Old counter windows are swept after a day.",
+    ],
+  },
+  {
     id: "ai",
     title: "AI narrative and chat",
     body: [
