@@ -8,13 +8,12 @@ type Rule = { key: string; test: (value: string) => boolean; message: string };
 
 // Keep in step with backend/app/auth/security.py.
 const RULES: Rule[] = [
-  { key: "length", test: (v) => v.length >= 8, message: "At least 8 characters are required." },
-  { key: "upper", test: (v) => /[A-Z]/.test(v), message: "One capital letter is a minimum requirement." },
-  { key: "digit", test: (v) => /[0-9]/.test(v), message: "One number is a minimum requirement." },
-  { key: "symbol", test: (v) => /[^A-Za-z0-9]/.test(v), message: "One special character is a minimum requirement." },
+  { key: "length", test: (v) => v.length >= 8, message: "At least 8 characters" },
+  { key: "upper", test: (v) => /[A-Z]/.test(v), message: "At least one capital letter" },
+  { key: "lower", test: (v) => /[a-z]/.test(v), message: "At least one lowercase letter" },
+  { key: "digit", test: (v) => /[0-9]/.test(v), message: "At least one number" },
+  { key: "symbol", test: (v) => /[^A-Za-z0-9]/.test(v), message: "At least one special character" },
 ];
-
-const HINT = "Min 8 characters, one capital letter, one number, one special character.";
 
 export function passwordProblems(value: string): Rule[] {
   return RULES.filter((rule) => !rule.test(value));
@@ -38,7 +37,6 @@ export default function PasswordField({
   const [touched, setTouched] = useState(false);
   const problems = passwordProblems(value);
   const showProblems = (touched || submitted) && problems.length > 0;
-  const showHint = value.length === 0 && !showProblems;
 
   return (
     <div className="field">
@@ -52,24 +50,23 @@ export default function PasswordField({
         invalid={showProblems}
         describedBy={`${id}-rules`}
       />
-      <div id={`${id}-rules`} aria-live="polite" style={{ minHeight: 18 }}>
-        {showHint && <p className="hint faint">{HINT}</p>}
-        {showProblems &&
-          problems.map((problem) => (
-            <p key={problem.key} className="hint hint--problem">
-              {problem.message}
-            </p>
-          ))}
-      </div>
-      <style>{`
-        @keyframes fl-rule-in {
-          from { opacity: 0; transform: translateY(-3px); }
-          to { opacity: 1; transform: none; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          @keyframes fl-rule-in { from { opacity: 1; } to { opacity: 1; } }
-        }
-      `}</style>
+      <ul id={`${id}-rules`} className="password-rules hint" aria-label="Password requirements">
+        {RULES.map((rule) => {
+          const met = rule.test(value);
+          return (
+            <li
+              key={rule.key}
+              className="password-rule"
+              data-met={met || undefined}
+              data-problem={(showProblems && !met) || undefined}
+            >
+              <span className="password-rule__mark" aria-hidden="true">{met ? "✓" : "○"}</span>
+              {rule.message}
+              <span className="sr-only">{met ? " (met)" : " (not met)"}</span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

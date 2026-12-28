@@ -707,6 +707,49 @@ main > .section {
   animation: fl-fade-in var(--base) var(--ease) both;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.password-rules {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-muted);
+}
+
+.password-rule {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.password-rule__mark {
+  flex: none;
+  width: 14px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  text-align: center;
+}
+
+.password-rule[data-met] {
+  color: var(--pass);
+}
+
+.password-rule[data-problem] {
+  color: var(--fail);
+}
+
 .panel {
   border: 1px solid var(--hairline);
   border-radius: 4px;
@@ -2692,12 +2735,14 @@ main > .section {
 .auth-dialog {
   width: calc(100% - 32px);
   max-width: 400px;
+  max-height: calc(100vh - 32px);
   padding: 0;
   border: 1px solid var(--hairline-strong);
   border-radius: 6px;
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);
+  overflow-y: auto;
   animation: fl-dialog-in 200ms var(--ease) both;
 }
 
@@ -3119,6 +3164,15 @@ input[type="radio"] {
   font-size: 18px;
   line-height: 1.25;
   overflow-wrap: anywhere;
+}
+
+.aside__meta {
+  margin-top: 6px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .report__foot {

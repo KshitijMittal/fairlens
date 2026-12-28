@@ -103,6 +103,16 @@ test("password change keeps this session and signs out other sessions", async ({
 
   await page.goto("/account");
   await page.getByLabel("Current password").fill(password);
+  const rules = page.locator("#new-password-rules");
+  await expect(rules).toBeVisible();
+  await expect(rules).toContainText("At least 8 characters");
+  await expect(rules).toContainText("At least one capital letter");
+  await expect(rules).toContainText("At least one lowercase letter");
+  await expect(rules).toContainText("At least one number");
+  await expect(rules).toContainText("At least one special character");
+
+  await page.getByLabel("New password", { exact: true }).fill("ALLUPPERCASE1!");
+  await expect(page.getByRole("button", { name: "Change password" })).toBeDisabled();
   await page.getByLabel("New password", { exact: true }).fill("Another-horse-1");
   await page.getByLabel("Confirm new password").fill("Another-horse-2");
   await expect(page.getByRole("button", { name: "Change password" })).toBeDisabled();

@@ -20,6 +20,7 @@ PASSWORD_MIN_LENGTH: Final = 8
 _PASSWORD_RULES: Final = (
     (lambda p: len(p) >= PASSWORD_MIN_LENGTH, "Password must be at least 8 characters."),
     (lambda p: any(c.isupper() for c in p), "Password must include at least one capital letter."),
+    (lambda p: any(c.islower() for c in p), "Password must include at least one lowercase letter."),
     (lambda p: any(c.isdigit() for c in p), "Password must include at least one number."),
     (lambda p: any(not c.isalnum() for c in p), "Password must include at least one special character."),
 )

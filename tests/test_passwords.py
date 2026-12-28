@@ -1,4 +1,4 @@
-"""Password policy tests (F8): length plus capital, number and special character."""
+"""Password policy tests (F8): length plus capital, lowercase, number and special character."""
 import pytest
 
 from app.auth.security import password_problem
@@ -9,6 +9,7 @@ from app.auth.security import password_problem
     [
         ("Short1!", "8 characters"),
         ("alllowercase1!", "capital letter"),
+        ("ALLUPPERCASE1!", "lowercase letter"),
         ("NoNumbers!", "number"),
         ("NoSymbols1", "special character"),
     ],

@@ -53,6 +53,11 @@ export default function AuthProvider({ children }: { children: React.ReactNode }
     refresh();
   }, [refresh, pathname]);
 
+  useEffect(() => {
+    setClosing(false);
+    setMode(null);
+  }, [pathname]);
+
   const openAuth = useCallback((next: AuthMode = "signin") => {
     setClosing(false);
     setMode(next);

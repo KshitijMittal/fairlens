@@ -2,13 +2,17 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 import AuthShell from "@/components/AuthShell";
+import { useAuth } from "@/components/AuthProvider";
 import PasswordField, { passwordProblems } from "@/components/PasswordField";
 import StatusMark from "@/components/StatusMark";
 import { apiError } from "@/lib/apiError";
 
 export default function ResetPage() {
+  const { user, loading: authLoading } = useAuth();
+  const router = useRouter();
   const [token, setToken] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,6 +25,10 @@ export default function ResetPage() {
   useEffect(() => {
     setToken(new URLSearchParams(window.location.search).get("token"));
   }, []);
+
+  useEffect(() => {
+    if (!authLoading && user) router.replace("/account");
+  }, [authLoading, user, router]);
 
   async function post(path: string, body: object): Promise<boolean> {
     setError(null);
@@ -43,6 +51,14 @@ export default function ResetPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (authLoading || user) {
+    return (
+      <AuthShell>
+        <p className="small muted" role="status">Checking your session.</p>
+      </AuthShell>
+    );
   }
 
   if (sentTo || changed) {
