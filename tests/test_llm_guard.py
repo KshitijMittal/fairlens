@@ -98,12 +98,46 @@ def test_rejected_provider_falls_through_to_next_provider(monkeypatch, scholarsh
 
     generated = llm.generate_narrative(result)
 
-    assert calls == ["bad", "good"]
+    assert calls == ["bad", "bad", "good"]
     assert generated["kind"] == "ai"
     assert generated["provider"] == "openrouter"
     assert generated["model_name"] == "good-model"
     assert generated["body"].startswith("The verdict is ")
     assert "42" not in generated["body"]
+
+
+def test_template_echo_is_not_marked_as_ai(monkeypatch, scholarship_result):
+    result = copy.deepcopy(scholarship_result)
+    monkeypatch.setattr(llm, "_configured_providers", lambda: [
+        ("gemini", "fake-model",
+         lambda system, prompt: "{{lead_headline}}\n\n{{narrative_body}}\n\n{{disclaimer}}"),
+    ])
+
+    generated = llm.generate_narrative(result)
+
+    assert generated["kind"] == "template"
+    assert generated["provider"] is None
+    assert generated["body"] == result["narrative"]["body"]
+
+
+def test_rejected_narrative_is_retried_once(monkeypatch, scholarship_result):
+    result = copy.deepcopy(scholarship_result)
+    replies = iter(["{{narrative_body}}", "The verdict is {{verdict_word}}."])
+    calls = []
+
+    def flaky(system, prompt):
+        calls.append("call")
+        return next(replies)
+
+    monkeypatch.setattr(llm, "_configured_providers", lambda: [
+        ("gemini", "fake-model", flaky),
+    ])
+
+    generated = llm.generate_narrative(result)
+
+    assert calls == ["call", "call"]
+    assert generated["kind"] == "ai"
+    assert generated["provider"] == "gemini"
 
 
 def test_provider_exception_falls_back_to_complete_template(monkeypatch, scholarship_result):

@@ -21,7 +21,7 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-PROMPT_VERSION = "2026-12-23.v1"
+PROMPT_VERSION = "2026-12-28.v1"
 TIMEOUT_SECONDS = 15.0
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
@@ -180,7 +180,6 @@ def _placeholder_list(specs: dict[str, tuple[str, str]]) -> str:
         "thresholds_summary": "the thresholds used",
         "proxies_summary": "flagged proxy columns",
         "repair_guidance": "what repairs can and cannot fix",
-        "narrative_body": "the stored narrative",
         "disclaimer": "the threshold disclaimer",
     }
     return "\n".join(f"{{{{{name}}}}} - {guide.get(name, name)}" for name in specs)
@@ -259,7 +258,8 @@ def _template_narrative(result: dict) -> dict:
 def generate_narrative(result: dict, repo=None) -> dict:
     """Try Gemini, then OpenRouter, then the complete template."""
     try:
-        specs = _facts(result)
+        specs = {name: spec for name, spec in _facts(result).items()
+                 if name != "narrative_body"}
         values = {name: value for name, (value, _cite) in specs.items()}
         system = SYSTEM_PROMPT
         prompt = (
@@ -281,15 +281,15 @@ def generate_narrative(result: dict, repo=None) -> dict:
                                 "cache_key": key, "from_cache": True}
         for provider, model_name, call in providers:
             key = cache_key(digest, "narrative", "", provider)
-            raw = call(system, prompt)
-            if not raw:
-                continue
-            body, _used = substitute_placeholders(raw, values)
-            if not body:
+            for _attempt in range(2):
+                raw = call(system, prompt)
+                if not raw:
+                    break
+                body, _used = substitute_placeholders(raw, values)
+                if body:
+                    return {"kind": "ai", "body": body, "provider": provider,
+                            "model_name": model_name, "cache_key": key, "from_cache": False}
                 logger.warning("Rejected %s narrative output for unguarded content", provider)
-                continue
-            return {"kind": "ai", "body": body, "provider": provider,
-                    "model_name": model_name, "cache_key": key, "from_cache": False}
     except Exception as exc:
         logger.warning("Narrative generation failed, using template: %s", type(exc).__name__)
     return _template_narrative(result)
@@ -404,9 +404,11 @@ def answer_question(result: dict, question: str, repo=None,
     if not _in_scope(cleaned, result):
         return _refusal(result)
 
-    specs = _facts(result)
-    values = {name: value for name, (value, _cite) in specs.items()}
-    citations = dict(specs)
+    all_specs = _facts(result)
+    values = {name: value for name, (value, _cite) in all_specs.items()}
+    specs = {name: spec for name, spec in all_specs.items() if name != "narrative_body"}
+    model_values = {name: value for name, (value, _cite) in specs.items()}
+    citations = dict(all_specs)
     system = SYSTEM_PROMPT
     prompt = (
         "Answer the question about this report. Use placeholders for every fact and figure; "
@@ -437,7 +439,7 @@ def answer_question(result: dict, question: str, repo=None,
         raw = call(system, prompt)
         if not raw:
             continue
-        body, used = substitute_placeholders(raw, values)
+        body, used = substitute_placeholders(raw, model_values)
         if not body:
             logger.warning("Rejected %s chat output for unguarded content", provider)
             continue
