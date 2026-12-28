@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 PROMPT_VERSION = "2026-12-23.v1"
 TIMEOUT_SECONDS = 15.0
-GEMINI_MODEL = "gemini-2.0-flash"
-OPENROUTER_MODEL = "google/gemini-2.0-flash-001"
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+OPENROUTER_MODEL = "google/gemini-3.5-flash-lite"
 
 PLACEHOLDER = re.compile(r"\{\{([a-z_]+)\}\}")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
