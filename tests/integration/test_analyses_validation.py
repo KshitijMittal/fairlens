@@ -69,7 +69,10 @@ def test_inspect_manual_mapping_recovers_undetectable_file():
         assert card["outcome"]["column"] == "a"
         assert card["outcome"]["positive_value"] == "1"
         assert card["groups"]["column"] == "b"
-        assert "column_values" in mapped.json()["metadata"]
+        metadata = mapped.json()["metadata"]
+        assert "column_values" in metadata
+        assert metadata["columns"] == 3
+        assert metadata["column_names"] == ["a", "b", "id"]
 
 
 def test_confirmation_errors_return_documented_codes():

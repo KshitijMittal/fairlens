@@ -47,9 +47,9 @@ function inspectPayload(rows: number) {
     },
     metadata: {
       rows,
-      columns: 4,
       column_names: columns.columns,
       ...columns,
+      columns: 4,
       parse: { encoding: "utf-8" },
     },
   };
@@ -181,6 +181,7 @@ test("confirmation card blocks invalid mappings and picks a semantic positive la
   await expect(
     page.getByRole("heading", { level: 1, name: "Confirm what this data means" }),
   ).toBeVisible();
+  await expect(page.locator(".confirm__facts")).toContainText("1,000 rows · 4 columns");
   const run = page.getByRole("button", { name: "Run analysis" });
   await expect(run).toBeEnabled();
 

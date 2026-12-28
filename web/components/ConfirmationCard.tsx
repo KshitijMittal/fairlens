@@ -195,7 +195,7 @@ export default function ConfirmationCard({
         <div className="confirm__facts">
           <p className="confirm__file">{filename}</p>
           <p className="small muted">
-            {metadata.rows.toLocaleString("en-US")} rows · {metadata.columns} columns
+            {metadata.rows.toLocaleString("en-US")} rows · {metadata.column_names.length} columns
           </p>
           <p className="small muted">
             {groups.length} groups ·{" "}

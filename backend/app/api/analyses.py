@@ -115,9 +115,9 @@ async def inspect(request: Request, file: UploadFile = File(...),
 
     metadata = {
         "rows": frame.shape[0],
-        "columns": frame.shape[1],
         "column_names": list(frame.columns),
         **summary,
+        "columns": frame.shape[1],
         "parse": parse_meta,
         "clean": clean_stats,
         "sha256": compute_sha256(file_bytes),
