@@ -6,11 +6,11 @@ import type { Analysis } from "@/components/report/types";
 
 export default async function AnalysisPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const origin = process.env.API_ORIGIN ?? "http://localhost:7860";
+  const origin = process.env.API_ORIGIN ?? "http://127.0.0.1:7860";
   // Forward the session so a stored analysis is readable by its owner (F8).
   const res = await fetch(`${origin}/v1/analyses/${id}`, {
     cache: "no-store",
-    headers: { cookie: cookies().toString() },
+    headers: { cookie: (await cookies()).toString() },
   });
   if (!res.ok) {
     notFound();

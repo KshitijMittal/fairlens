@@ -12,9 +12,12 @@
   },
   "dependencies": {
     "motion": "^15.0.3",
-    "next": "14.2.6",
+    "next": "15.5.31",
     "react": "^18",
     "react-dom": "^18"
+  },
+  "overrides": {
+    "postcss": "^8.5.23"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

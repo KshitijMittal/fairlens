@@ -26,9 +26,9 @@ export const metadata = {
   description: "Pre-flight bias check for training data.",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Resolved before the first byte of HTML, so there is no theme flash (UI_UX 4.3).
-  const theme = cookies().get("theme")?.value;
+  const theme = (await cookies()).get("theme")?.value;
   const resolved = theme === "light" || theme === "dark" ? theme : undefined;
   return (
     <html lang="en" data-theme={resolved} className={`${sans.variable} ${mono.variable}`}>

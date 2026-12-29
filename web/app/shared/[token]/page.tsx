@@ -6,10 +6,10 @@ import type { Analysis } from "@/components/report/types";
 
 export default async function SharedPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const origin = process.env.API_ORIGIN ?? "http://localhost:7860";
+  const origin = process.env.API_ORIGIN ?? "http://127.0.0.1:7860";
   const res = await fetch(`${origin}/v1/shared/${encodeURIComponent(token)}`, {
     cache: "no-store",
-    headers: { cookie: cookies().toString() },
+    headers: { cookie: (await cookies()).toString() },
   });
   if (!res.ok) {
     notFound();
