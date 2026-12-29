@@ -1,22 +1,31 @@
+# Dependencies and virtual environments
+node_modules/
 venv/
 .venv/
-node_modules/
-.next/
-web/test-results/
-web/playwright-report/
-shots/
-web/*.tsbuildinfo
-.env
+
+# Python
 __pycache__/
 *.pyc
-dist/
-.DS_Store
-*.log
-samples/_gate/
+*.egg-info/
+.pytest_cache/
+
+# Next.js
+.next/
+web/*.tsbuildinfo
+
+# Test and tooling output
+web/test-results/
+web/playwright-report/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Local tooling state
+.vercel
 .neon
 
-*.egg-info/
-.vercel
-.env*
-
-qa-report/
+# OS and log files
+.DS_Store
+*.log

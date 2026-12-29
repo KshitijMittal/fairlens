@@ -104,7 +104,6 @@ def test_over_hard_limit_offers_and_accepts_50k_sample(monkeypatch):
     data = ("outcome,group,row_id\n"
             + "".join(f"{i % 2},{i % 3},{i}\n" for i in range(60))).encode()
     monkeypatch.setattr(upload, "MAX_ROWS", 30)
-    monkeypatch.setattr(analyses, "MAX_ROWS", 30)
 
     with TestClient(app) as client:
         _signup(client)
