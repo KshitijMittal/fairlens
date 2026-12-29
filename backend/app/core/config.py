@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str | None = None
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
     RATE_LIMIT_PEPPER: str | None = None
+    TRUSTED_PROXY_SECRET: str | None = None
 
     @property
     def cookie_secure(self) -> bool:

@@ -1,5 +1,7 @@
 """Rate-limit windows (TRD 10.1): one atomic UPSERT per bucket."""
 import hashlib
+import ipaddress
+import secrets
 import uuid
 
 from fastapi import HTTPException, Request
@@ -15,12 +17,32 @@ LOGIN_FAIL_LIMIT = 10
 PASSWORD_FAIL_LIMIT = 5
 
 
+def _valid_ip(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value.strip()))
+    except ValueError:
+        return None
+
+
 def client_ip(request: Request) -> str:
+    # Our Vercel middleware forwards the visitor IP behind a shared secret.
+    secret = settings.TRUSTED_PROXY_SECRET
+    supplied = request.headers.get("x-fairlens-proxy-secret")
+    if secret and supplied and secrets.compare_digest(supplied, secret):
+        trusted = _valid_ip(request.headers.get("x-fairlens-client-ip"))
+        if trusted:
+            return trusted
+    # Direct Space requests pass through Hugging Face's edge proxy, which
+    # appends the connecting address; the left-most entries are client-supplied.
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
-        first = forwarded.split(",")[0].strip()
-        if first:
-            return first
+        hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+        if hops:
+            trusted = _valid_ip(hops[-1])
+            if trusted:
+                return trusted
     return request.client.host if request.client else "unknown"
 
 

@@ -14,6 +14,16 @@ from dotenv import dotenv_values
 from huggingface_hub import HfApi
 
 SPACE_NAME = "fairlens-probe"
+SECRET_KEYS = (
+    "BREVO_API_KEY",
+    "BREVO_SENDER",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "GEMINI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "RATE_LIMIT_PEPPER",
+    "TRUSTED_PROXY_SECRET",
+)
 
 
 def main() -> int:
@@ -44,6 +54,7 @@ def main() -> int:
         path_in_repo="app",
         repo_id=repo_id,
         repo_type="space",
+        ignore_patterns=["__pycache__", "*.pyc", "**/__pycache__"],
     )
     api.upload_folder(
         folder_path=os.path.join(os.path.dirname(__file__), "..", "..", "samples"),
@@ -53,13 +64,14 @@ def main() -> int:
         allow_patterns=["loan_approvals.csv", "hiring_shortlist.csv", "scholarship.csv", "README.md"],
     )
 
-    for name in ("BREVO_API_KEY", "BREVO_SENDER"):
+    for name in SECRET_KEYS:
         if env.get(name):
             api.add_space_secret(repo_id=repo_id, key=name, value=env[name])
 
     print(f"Space: https://huggingface.co/spaces/{repo_id}")
     print(f"URL:   https://{user.lower()}-{SPACE_NAME}.hf.space")
-    print("The first build takes a few minutes. Then run the gates.")
+    print("Set DATABASE_URL, DATABASE_URL_UNPOOLED, APP_ORIGIN and ENV=production as Space variables;")
+    print("set the same TRUSTED_PROXY_SECRET in Vercel, then check /v1/health.")
     return 0
 
 
