@@ -27,7 +27,7 @@ from app.services.parsing import (ConfirmationError, ParseError, build_confirmat
                                   clean, column_summary, detect, positive_for, read_csv,
                                   validate_confirmations)
 from app.services.samples import read_sample
-from app.services.upload import (MAX_ROWS, MAX_SAMPLE_ROWS, compute_sha256,
+from app.services.upload import (MAX_SAMPLE_ROWS, compute_sha256,
                                  validate_and_read_upload, validate_clean_shape)
 
 logger = logging.getLogger(__name__)
@@ -391,6 +391,7 @@ async def run_repairs(
     key = str(parsed_id)
 
     repo: Repository = request.app.state.repo
+    rate_limit.check_analysis_limit(request, repo, user_id)
     parent = result_cache.get(key)
     stored = False
     if parent is None:
@@ -483,14 +484,15 @@ async def get_repairs(
         raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
     key = str(parsed_id)
 
-    cached = repair_cache.get(key)
-    if cached:
-        return JSONResponse(content=cached["body"])
-
     repo: Repository = request.app.state.repo
     parent = result_cache.get(key)
+    owns_stored = user_id is not None and repo.get_analysis_owner(parsed_id) == user_id
+    cached = repair_cache.get(key)
+    if cached and (parent is not None or owns_stored):
+        return JSONResponse(content=cached["body"])
+
     if parent is None:
-        if user_id is None or repo.get_analysis_owner(parsed_id) != user_id:
+        if not owns_stored:
             raise _repair_error("not_found", "Not found", 404, "No analysis with that id.")
         parent = repo.get_analysis(parsed_id)
         if parent is None:

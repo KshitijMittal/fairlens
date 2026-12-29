@@ -47,6 +47,12 @@ def test_stored_sample_repairs_persist_and_regenerate():
         assert client.get(f"{url}/reweigh/download", params={"token": "nope"}).status_code == 410
         assert set(client.get(f"{url}").json()["recommended"]) == {"reweigh", "resample"}
 
+        other = TestClient(app)
+        _signup(other)
+        # The in-memory repair cache carries download tokens; only the owner may read it.
+        assert other.get(url).status_code == 404
+        other.close()
+
         with get_pool().connection() as conn:
             children = conn.execute(
                 "select count(*) as n from analyses where parent_id = %s",
