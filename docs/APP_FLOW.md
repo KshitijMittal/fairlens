@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Version** | 2.3 (30 Oct: baseline TRD v2.4 — Gradio Space, Brevo reset) |
-| **Status** | All 11 decisions closed. Implementation Plan written. |
+| **Status** | Implemented. All 11 decisions closed. |
 | **Date** | 27 October 2026 |
 | **Baseline** | `docs/PRD.md` v2.3 and `docs/TRD.md` v2.4 |
 | **Next document** | `docs/IMPLEMENTATION_PLAN.md` (written; a change here requires a matching change there) |
@@ -461,4 +461,4 @@ The share page offers the same button, so a forwarded report can be forwarded on
 
 ---
 
-*End of App Flow v2.3. The Implementation Plan is written and starts after day zero.*
+*End of App Flow v2.3.*

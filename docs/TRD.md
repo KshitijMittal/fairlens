@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 2.4 (30 Oct: backend runs on a free Gradio Space; password reset by Brevo HTTPS, no SMTP) |
-| **Status** | All 10 decisions closed. Implementation Plan written. |
+| **Version** | 2.4 |
+| **Status** | Implemented. All 10 decisions closed. |
 | **Date** | 26 October 2026 |
 | **Baseline** | `docs/PRD.md` v2.3 — every decision here exists to satisfy a feature or acceptance criterion there |
 | **Supersedes** | The v1 Streamlit application and its `modules/` package |
@@ -179,9 +179,9 @@ Authorisation-code flow with PKCE, implemented by hand against Google's endpoint
 | Property | Value |
 |---|---|
 | Hash | **argon2id** via `argon2-cffi`; parameters `time_cost=3, memory_cost=65536, parallelism=1` **[default]** |
-| Fallback | bcrypt (cost 12) if argon2 wheels fail to install on the host — decided at import time, recorded in the log |
+| Fallback | None — argon2id only |
 | Minimum length | 8 characters, plus at least one capital letter, one lowercase letter, one number and one special character; maximum 128 |
-| Not enforced | A common-password blocklist. Length plus argon2 plus the login rate limit in §10 is the better trade; adding a wordlist is a later upgrade |
+| Not enforced | A common-password blocklist. Length plus argon2 plus the login rate limit in §10 is the better trade; a wordlist is outside the current policy |
 | Comparison | Always performed, even for unknown accounts, against a dummy hash, so response timing does not leak account existence |
 
 ### 5.4 Password reset over Brevo's HTTPS API
@@ -342,7 +342,7 @@ Client obligation: if the stream ends without a terminal frame, treat it as `int
 Vercel's rewrite proxies the request to the Space. Whether it forwards a chunked response without buffering it until completion determines whether the progress list is real or theatre.
 
 - **Day-one gate (Gate G1 in §15):** deploy a throwaway endpoint that emits three frames 500 ms apart and `curl -N` it through the rewritten path. Watch whether frames arrive spaced or all at once.
-- **If buffered:** the Space has a server-side switch, `STREAMING_ENABLED=0`, that returns one JSON body instead of NDJSON. The client branch for that body is not built, so the fallback today is a code change, not a flag. **The verdict is unaffected** - only the progress display is lost.
+- **If buffered:** production streams NDJSON through the rewrite, measured unbuffered. `STREAMING_ENABLED=0` exists as an emergency server switch only; the client consumes NDJSON. **The verdict is unaffected** - only the progress display would be lost.
 - **Rejected fallback:** calling the Space directly from the browser. It would need `SameSite=None` cookies, which Safari and Firefox block by default; hiring a whole auth complication to keep a progress bar is a bad trade.
 
 One flag, one code path, decided by a human on day one rather than discovered by a user.
@@ -358,7 +358,6 @@ Resource-oriented, versioned, under `/v1`. FastAPI generates OpenAPI 3.1 at `/do
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | `GET` | `/v1/health` | none | Liveness plus a `SELECT 1` so the keep-alive warms Neon too |
-| `GET` | `/v1/health/stream` | none | Three spaced frames — the G1 proxy probe |
 | `GET` | `/v1/samples` | none | The three bundled datasets and what each demonstrates |
 | `POST` | `/v1/analyses/inspect` | none¹ | Multipart file (+ optional `outcome`, `group`, `positive`, `sample`) → cleaned shape, detected card, warnings, column summary. Retains nothing |
 | `POST` | `/v1/analyses` | none¹ | Multipart file + confirmations → **NDJSON stream** |
@@ -540,7 +539,7 @@ Rules:
 - Over the limit returns `429` with `Retry-After` computed from the window end — never a 500.
 - The limit for anonymous requests is also applied to authenticated ones when the IP bucket is already exhausted, so an account is not a free bypass for a script.
 - Old windows are swept on startup and on login, alongside the session sweep. No cron.
-- `X-Forwarded-For` is read from the first hop only, because the Space sits behind a proxy. A spoofed header can therefore only change a bucket the attacker already controls.
+- Client IPs come from the Vercel middleware's `x-fairlens-client-ip` header only when it carries the shared `TRUSTED_PROXY_SECRET`; without it the API falls back to the rightmost `X-Forwarded-For` hop (the one the Space's edge appends) and then the peer address. A spoofed left-hand header therefore cannot pick another bucket.
 
 ### 10.2 LLM cache
 
@@ -603,7 +602,7 @@ Parsing runs with `openpyxl(read_only=True)` and pandas `chunksize` where a full
 
 - Environment only. `.env.example` is committed with names and no values; `.env` is git-ignored.
 - Loaded through a settings model at startup with an explicit required set, validated before the port binds. Missing secrets produce a startup failure naming the **variable names**, never the values.
-- Space secrets for the backend, Vercel environment variables for the web app. The only value the web app holds is `API_ORIGIN` — deliberately, so no LLM key or Brevo key can leak into a client bundle.
+- Space secrets for the backend, Vercel environment variables for the web app. The web app holds only `API_ORIGIN` and the middleware's `TRUSTED_PROXY_SECRET`, so no LLM key or Brevo key can leak into a client bundle.
 
 ### 11.5 Prompt-injection boundary
 
@@ -619,7 +618,7 @@ Uploaded column headers, group labels and cell values are untrusted text that re
 # backend/space/app.py
 app = FastAPI()
 ...
-uvicorn.run(gr.mount_gradio_app(app, gradio_page, path="/"), host="0.0.0.0", port=7860)
+uvicorn.run(gr.mount_gradio_app(app, gradio_page, path="/gradio", ssr_mode=False), host="0.0.0.0", port=7860)
 ```
 
 - The Space runs `app.py` under the **Gradio SDK** on the free ZeroGPU allowance. Gradio exists only to satisfy the SDK; the product talks to FastAPI. Docker Spaces need PRO, which C1 forbids.
@@ -632,16 +631,16 @@ Local development still uses the image below, in `docker-compose.yml`:
 
 ```dockerfile
 FROM python:3.12-slim
-# non-root user, uv for a frozen, hashed install
-ENTRYPOINT ["/app/entrypoint.sh"]   # migrate under advisory lock, then exec uvicorn
+RUN pip install --no-cache-dir .
+ENTRYPOINT ["sh", "entrypoint.sh"]   # migrate under advisory lock, then exec uvicorn
 ```
 
-- `uv sync --frozen` from the committed lock file. `python:3.12-slim`, not alpine — wheels for numpy/scipy/shap are manylinux and alpine would force source builds measured in minutes.
-- The entrypoint runs the migration step and only then `exec uvicorn app.main:app --workers 1`.
+- `python:3.12-slim`, not alpine - wheels for numpy/scipy/shap are manylinux and alpine would force source builds measured in minutes.
+- The entrypoint runs the migration step and only then `exec uvicorn app.main:app --host 0.0.0.0 --port 7860 --workers 1`.
 
 ### 12.2 Frontend
 
-Vercel Hobby, root directory `web/`, one environment variable. Preview deployments per pull request (T10).
+Vercel Hobby, root directory `web/`, two environment variables (`API_ORIGIN`, `TRUSTED_PROXY_SECRET`). Preview deployments per pull request (T10).
 
 Previews call the **same** production API and Neon database. That is stated rather than solved with a second backend, because there is no real user data to protect and a second Space plus a second Neon branch would double the moving parts for a portfolio app.
 
@@ -680,7 +679,7 @@ There is no separate staging tier: on a free plan, a staging environment would b
 
 ### 13.2 Build order — skeleton first
 
-The pipeline is not built in one go. Each milestone ends with something that runs.
+The pipeline was built in milestones; each ended with something that runs. All milestones are complete.
 
 | # | Milestone | Exit check |
 |---|---|---|
@@ -694,14 +693,14 @@ The pipeline is not built in one go. Each milestone ends with something that run
 | **M7** | Pipeline completion: contract tests, image tests, axe, previews | Every layer in §13.1 is green; G1–G4 and G9 have recorded outcomes |
 | **M8** | Hardening: rate limits, privacy page, keep-alive, startup secrets, sweeps | Rate limits hold under a concurrent probe and the keep-alive has stayed green for 24 hours |
 
-Every milestone lands its own tests in the same change; M7 verifies rather than writes. The per-milestone file lists, exit commands and cut-line items are in `docs/IMPLEMENTATION_PLAN.md` §4.
+Every milestone shipped its own tests in the same change; M7 verified rather than wrote. The per-milestone file lists, exit commands and cut-line items are in `docs/IMPLEMENTATION_PLAN.md` §4.
 
 The reason for this order, stated once: four days of CI configuration on an app that does not run yet is how a project stalls — and Gate G1 (does Vercel pass the stream through?) is measured on day one, before a progress design is built on top of it.
 
 ### 13.3 CI
 
-- **On pull request:** lint (ruff, eslint), type check (mypy, tsc), unit + golden + integration + contract tests, Playwright smoke against a compose stack, axe assertions. Preview deployment for visual review.
-- **On merge to main:** the same suite, then the Space rebuilds from the repository.
+- **On pull request and push:** contract check (`export_openapi.py` diff and `npm run check:api`), `npm audit --omit=dev`, `tsc --noEmit`, Next build, backend unit + golden + integration tests against a Postgres service container, a Docker image boot smoke test, then the Playwright suite including axe assertions.
+- Vercel deploys the web app from GitHub; the Space is deployed manually with `backend/scripts/deploy_space.py`.
 - Migrations are never applied by CI against production; the container applies them at start, under the advisory lock.
 
 ---
@@ -709,17 +708,17 @@ The reason for this order, stated once: four days of CI configuration on an app 
 ## 14. Local development **[default]**
 
 ```
-docker compose up          # postgres + api + web, migrations at boot
+docker compose up -d --build   # postgres + api, migrations at boot
+cd web && npm run dev          # web on http://localhost:3000
 ```
 
 | Service | Port | Notes |
 |---|---|---|
-| `db` | 5432 | `postgres:16`, named volume, seeded with the three samples' expected results |
-| `api` | 7860 | Bind mount, uvicorn `--reload`, entrypoint runs migrations |
-| `web` | 3000 | npm dev server, `API_ORIGIN=http://localhost:7860` |
+| `db` | 5433 on the host | `postgres:16`, named volume, bound to `127.0.0.1` |
+| `api` | 7860 | Built from `backend/Dockerfile`, entrypoint runs migrations, bound to `127.0.0.1` |
+| `web` | 3000 | `npm run dev`, proxies `/api/*` to `API_ORIGIN` (default `http://127.0.0.1:7860`) |
 
 - `.env.example` documents every variable, with the Brevo and LLM values blank so the app starts in template-fallback mode out of the box (PRD C5 - the product must work with no key).
-- A `scripts/seed.py` inserts a demo account and one sample analysis so the history and share pages are inspectable without clicking through.
 - Commands are written for PowerShell as well as bash: no `make`, no shell-only `export`, no symlinks. The primary development machine is Windows.
 
 ---
@@ -730,7 +729,7 @@ Five of these are cheap now and expensive later. Each has a check and a written 
 
 | # | Risk | Gate | Fallback |
 |---|---|---|---|
-| **G1** | Vercel's rewrite buffers the streamed response, so progress frames arrive all at once at the end | **Day 1** — `curl -N` the three-frame probe through the deployed rewrite | Measured unbuffered on 2026-11-15. If it regresses, `STREAMING_ENABLED=0` returns one body; the client branch for it is not built |
+| **G1** | Vercel's rewrite buffers the streamed response, so progress frames arrive all at once at the end | **Day 1** — `curl -N` the three-frame probe through the deployed rewrite | Measured unbuffered on 2026-11-15; production streams NDJSON. If it regresses, `STREAMING_ENABLED=0` is an emergency server switch |
 | **G2** | Spaces reach only ports 80, 443 and 8080, so password reset cannot send over SMTP | **Day 1** — one real send through Brevo's HTTPS API from the running Space | None needed: Brevo is the design. If the sender address is rejected, verify it in Brevo; the app still starts and logs the failure (F8-AC6) |
 | **G3** | **The most likely thing to break the PRD's 50 MB cap.** Vercel documents a 4.5 MB request-body limit for *Functions*. A rewrite to an external host is routed by the edge proxy rather than by a function, so it should not inherit that limit - but this must be measured, not assumed | **Day 1** — post a 60 MB file through the rewrite and check bytes received at the Space | If the proxy refuses bodies over 4.5 MB: uploads go **direct to the Space** with a one-time ticket (`POST /v1/uploads/ticket` returns a nonce bound to the session, the browser then posts the file to the Space with the nonce in a header instead of a cookie - which sidesteps third-party cookie blocking). Non-streaming routes stay proxied. Real work, not a config change, which is why the gate is day one and not M4 |
 | **G4** | SHAP or fairlearn fails to install or import on the Space's Python | **Day 1** — the Space build, then `/v1/health` reports both versions | Pin Python 3.11 in the Space; if SHAP still fails, influence degrades (F3-AC5) and the verdict is unaffected |
@@ -788,4 +787,4 @@ Each gate is a checklist item in the implementation plan, not a footnote here.
 
 ---
 
-*End of TRD v2.4. The Implementation Plan is written and starts after day zero.*
+*End of TRD v2.4.*

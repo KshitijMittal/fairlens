@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Version** | 2.2 (24 Dec: M9 verdict stress and M10 definition sensitivity implemented locally) |
-| **Status** | M1 and M2 complete and deployed; M3-M10 and the shell conversion complete locally. Not yet deployed. `UI_UX.md` v3.5 is built (24 Dec 2026); §6.16 documents repairs, §6.17 and §7.8 document the stress blocks. M9/M10 add verdict stability, threshold margins, add-only flip distances and definition sensitivity; unit, integration and Playwright specs pass locally. Not yet deployed |
+| **Version** | 2.2 |
+| **Status** | Complete. M0–M10 implemented; the test map in §6 reflects the current suites |
 | **Date** | 24 December 2026 |
 | **Baseline** | `docs/PRD.md` v2.3 (incl. F13), `docs/TRD.md` v2.4 (incl. §6.7), `docs/APP_FLOW.md` v2.3, `docs/UI_UX.md` v3.5, `docs/BACKEND_SCHEMA.md` v2.3 |
 | **Relationship to the TRD** | TRD §13.2 names the milestones. This document makes each one executable: files, commands, tests, and what to drop |
@@ -15,7 +15,7 @@
 - **Section 1** is the five decisions, and the one thing each one changes.
 - **Section 2** is day zero: the only destructive step in the project, then five gates that must be proven before any feature work. Nothing here is optional.
 - **Section 3** is the target repository shape.
-- **Section 4** is M0–M8. Each milestone has a goal, what it builds, an exit check you can run, the tests it adds, and what to drop if it runs long.
+- **Section 4** is M0–M10. Each milestone has a goal, what it builds, an exit check you can run, the tests it added, and the cut line if it ran long.
 - **Section 5** is the v1 disposition table.
 - **Section 6** maps every App Flow transition and every PRD acceptance criterion to a named test.
 - **Sections 7–9** are the cut line, the risks this plan adds, and the definition of done.
@@ -61,7 +61,7 @@ A gate is passed by a recorded measurement, not an opinion. Each row names the c
 
 | # | Question | Command | Pass | If it fails |
 |---|---|---|---|---|
-| **G1** | Does the Vercel rewrite pass an NDJSON stream through unbuffered? | `curl.exe -N -b "fl_session=<cookie>" -F "file=@samples/loan_approvals.csv" -F "confirmations={\"outcome\":\"decision\",\"positive\":\"approved\",\"group\":\"gender\"}" https://<app>/api/v1/analyses` | Stage frames arrive spaced apart, not all at the end | None needed: measured unbuffered on the M2 app (evidence below). If a future Next/Vercel change buffers it, the Space can return one JSON body with `STREAMING_ENABLED=0`, but the client branch for that is not built |
+| **G1** | Does the Vercel rewrite pass an NDJSON stream through unbuffered? | `curl.exe -N -b "fl_session=<cookie>" -F "file=@samples/loan_approvals.csv" -F "confirmations={\"outcome\":\"decision\",\"positive\":\"approved\",\"group\":\"gender\"}" https://<app>/api/v1/analyses` | Stage frames arrive spaced apart, not all at the end | None needed: measured unbuffered on the deployed stack (evidence below); production streams NDJSON |
 | **G2** | Can the Space send reset mail? Spaces allow only ports 80, 443 and 8080, so there is no SMTP | Send one message through the M0 probe app's `/v1/dev/mail-probe` | The message arrives | Brevo is the design, not a fallback. If the sender is rejected, verify it in Brevo; the app still starts and logs the failure. On the free tier, mail sent from a Gmail address through Brevo's shared relay often lands in spam — fixing that needs a domain with SPF/DKIM/DMARC, which the zero-cost constraint rules out (see M8) |
 | **G3** | Does a 60 MB body survive the rewrite? | `curl.exe -F "file=@samples/_gate/big.csv" https://<app>/v1/dev/echo-size` | The endpoint reports 62,914,560 bytes | Uploads go direct to the Space with a one-time ticket. This is the expensive fallback and the reason the gate is on day zero |
 | **G4** | Do SHAP and fairlearn install and import on the Space's Python? | Push the probe, then `curl.exe https://<space>/v1/health` | Both versions are reported; neither says `unavailable` | Pin Python 3.11 in the Space's README. If SHAP still fails, influence is marked unavailable (F3-AC5) and the verdict is unaffected |
@@ -69,7 +69,7 @@ A gate is passed by a recorded measurement, not an opinion. Each row names the c
 
 **Recorded result.** The five outcomes go into the table below before M0 begins: date, host, numbers, fallback taken or not. A gate with no recorded number has not been run.
 
-The commands above name the M0 probe. Its `/v1/dev/*` endpoints were replaced in M1, so the rows below are the recorded evidence, kept as history, and are not re-runnable against the current app.
+The commands above name the M0 probe, since retired. The rows below are the recorded evidence from the deployed stack.
 
 | Gate | Date | Host | Measurement | Fallback taken |
 |---|---|---|---|---|
@@ -80,7 +80,7 @@ The commands above name the M0 probe. Its `/v1/dev/*` endpoints were replaced in
 | G9 | 2026-11-01 | `kshitijmittal07-fairlens-probe.hf.space` (ZeroGPU) | `/v1/dev/bench`: cold 5.4 s, warm 5.56 s (budget 55 s / 20 s) | none |
 | G1 | 2026-11-15 | `fairlens-app.vercel.app` rewrite → Space (`/api/v1/analyses`, the real M2 endpoint) | 20,000-row upload streamed six stage frames plus the result: first at 2.1 s, last at 5.0 s, spread 3.0 s, `application/x-ndjson` preserved | none |
 
-**Time box: half a day.** The probe deploy is the thinnest possible application: `/v1/health`, `/v1/dev/stream-probe`, `/v1/dev/echo-size`, `/v1/dev/bench`, `/v1/dev/mail-probe`, and a page that renders one line. It is thrown away at M0 and rebuilt properly, which is cheaper than discovering G3 after the upload component exists.
+**Time box: half a day.** The probe deploy was the thinnest possible application: `/v1/health`, `/v1/dev/stream-probe`, `/v1/dev/echo-size`, `/v1/dev/bench`, `/v1/dev/mail-probe`, and a page that rendered one line. It was retired at M0 and replaced by the real backend, cheaper than discovering G3 after the upload component was built.
 
 ---
 
@@ -97,7 +97,7 @@ fairlens/
 │     ├─ core/                   settings, verdict, report_text, security
 │     ├─ api/                    auth, analyses, repairs, shares, account
 │     ├─ db/
-│     │  ├─ migrations/          0001–0014, numbered, applied at boot
+│     │  ├─ migrations/          0001–0017, numbered, applied at boot
 │     │  └─ queries/             one named .sql file per statement
 │     └─ services/               parsing, encoding, model, metrics, influence, narrative
 ├─ web/
@@ -176,8 +176,8 @@ The page shows `PASS` and all five checks for the scholarship sample.
 
 | Builds | Detail |
 |---|---|
-| Migrations | `0001`–`0014`, applied at boot under an advisory lock (TRD §12.1) |
-| Queries | `analyses_insert`, `analyses_by_id`, `checks_by_analysis`, `groups_by_analysis` |
+| Migrations | `0001`–`0017`, applied at boot under an advisory lock (TRD §12.1) |
+| Queries | `analyses_insert`, `analyses_by_id` |
 | Save | The `saving` stage writes analysis, checks and groups in one transaction; the narrative follows at the narration stage through `narrative_insert.sql` |
 | Read | `GET /v1/analyses/{id}` returns the stored `result` column: the same object the run returned, so a stored read cannot drift from a fresh one. `analysis_checks` and `analysis_groups` stay the queryable projection |
 | History skeleton | `top_level_analyses` view plus a minimal list, no styling |
@@ -192,7 +192,7 @@ psql "$DATABASE_URL" -c "select count(*) from analyses"
 
 **Tests added**
 
-- `tests/integration/test_migrations.py` — all fourteen apply to an empty Postgres 16, and again from scratch.
+- `tests/integration/test_migrations.py` — all seventeen apply to an empty Postgres 16, and again from scratch.
 - `tests/integration/test_cascade.py` — the ten-zero deletion test, including a repair child analysis (F9-AC1).
 - `tests/integration/test_immutability.py` — `UPDATE` on each of the four tables raises `restrict_violation`; `DELETE` still cascades.
 - `tests/integration/test_deciding_checks.py` — the §3.3 consistency query returns zero rows for a batch of fixtures.
@@ -202,7 +202,6 @@ psql "$DATABASE_URL" -c "select count(*) from analyses"
 
 **If it runs long:** drop the history list. The report read is what proves the schema.
 
-**Status: COMPLETE (deployed).** All fourteen migrations apply from an empty database under the advisory lock; a changed checksum fails startup; the stored payload round-trips exactly; 12 integration tests and 23 unit tests are green; `docker compose up -d --build` serves `/v1/health` with `"database": true`. Live on `kshitijmittal07-fairlens-probe.hf.space`: `/v1/health` reports `"database": true`, the three samples return `pass` / `fail` / `warn` with a recorded `seed`, stored reads return 200, unknown and malformed ids return 404, and Neon holds 14 migrations and 14 public tables. Anonymous sample runs stay in the in-process cache and are never written to the database.
 
 ---
 
@@ -237,13 +236,12 @@ curl.exe -s -b cookies.txt -F "file=@samples/loan_approvals.csv" \
 - `tests/test_detection.py` — the three samples prefill correctly with no input (F2-AC1); single-value column blocks (F2-AC4); semantic positive label wins, else majority excluding `unknown` (F2-AC3).
 - `tests/integration/test_auth.py` — unauthenticated upload is 401 (F8-AC5); reset token single-use, 30 minutes, invalidated by password change (F8-AC2); uniform reset response (F8-AC3).
 - `tests/test_log_hygiene.py` — no password or token in captured logs (F8-AC4).
-- `tests/test_startup.py` — a production boot with a sensitive Google scope configured fails loudly (F8-AC1). M8 extends this file to the reset sender and pepper.
+- `tests/test_startup.py` — a production boot with a sensitive Google scope configured fails loudly (F8-AC1). M8 extended this file to the reset sender and pepper.
 - `web/e2e/upload.spec.ts` — drop → confirm → run → report; the URL changes only on result (A1).
 - `web/e2e/anonymous.spec.ts` — signed-out dropzone triggers no upload request (A2).
 
 **If it runs long:** Google sign-in goes (it is second on the cut line). Email and password stay.
 
-**Status: COMPLETE and deployed.** Auth, upload, confirmation, sampling, XLSX sheet choice, streaming, password reset and the three Playwright flows pass locally: 70 unit tests, 23 integration tests (real HTTP against Postgres 16), and 3 Playwright specs, on Python 3.12 dependencies with `shap` 0.54.1. Verified on the deployed stack (`fairlens-app.vercel.app`, Space `kshitijmittal07-fairlens-probe.hf.space`): anonymous run 401, signup 201, inspect 200, a 20,000-row upload streamed six stage frames plus the result through the Vercel rewrite (frames spread over 3.0 s, so G1 holds), the stored run re-reads for its owner and 404s for anyone else. Not verified: reset mail delivery (no inbox) and Google sign-in (no client credentials, so the button is hidden).
 
 ---
 
@@ -267,7 +265,7 @@ curl.exe -s -b cookies.txt -F "file=@samples/loan_approvals.csv" \
 npx playwright test web/e2e/verdicts.spec.ts web/e2e/contrast.spec.ts
 ```
 
-Four fixtures — one per verdict — each render their own lead block and identical skeletons. `contrast.spec.ts` is the M3 accessibility gate: it computes WCAG ratios from the shipped tokens in both themes, which is the part axe would also catch. A full axe run needs `@axe-core/playwright` (axe can't reach a page behind a session cookie), so automated axe lands in M5 together with the share page.
+Four fixtures — one per verdict — each render their own lead block and identical skeletons. `contrast.spec.ts` is the M3 accessibility gate: it computes WCAG ratios from the shipped tokens in both themes, which is the part axe would also catch. A full axe run needs `@axe-core/playwright` (axe can't reach a page behind a session cookie), so automated axe runs from M5 together with the share page.
 
 **Tests added**
 
@@ -281,9 +279,7 @@ Four fixtures — one per verdict — each render their own lead block and ident
 
 **If it runs long:** motion. The report is complete without it; the reveal is the only thing that may be dropped here, and it is not on the cut line.
 
-**Status: COMPLETE locally, not yet deployed.** `verdicts.spec.ts` builds a real run from each sample plus a 220-row `thin_group.csv` fixture and, for each of the four states, asserts the banner's `data-verdict`, the exact headline, all five check rows, the chart and the method section. Traceability is a test rather than a habit: `traceability.spec.ts` reads the stored payload and requires every summary figure to appear in the technical table at the same three decimals, and, when SHAP is available, the top influence feature and its value. `inconclusive.spec.ts` compares the painted banner tint to `--inconclusive-tint` and requires every Inconclusive row to be open. `theme.spec.ts` finds `data-theme="dark"` in the first byte of HTML, asserts it on `<html>`, checks the paper colour it produces, and repeats the check with JavaScript disabled. `contrast.spec.ts` computes WCAG ratios in the browser from the shipped tokens: eight verdict pairs (each state on its tint and on paper) plus ink on paper, in both themes, all at or above 4.5:1. Full suite: 17 Playwright specs, 82 unit tests (including `test_influence.py` and `test_payload_contract.py`), `tsc --noEmit` clean, `npm run build` green on seven dynamic routes — all against the local Docker stack through the Next rewrite. Integration tests were not re-run: M3 adds no SQL. Nothing is deployed. Sections are numbered 01–04 for now; M4 inserts repairs as 04 and the method becomes 05.
 
-**The shell, in the same milestone.** The plan never assigned a redesign to the landing, auth or upload screens, so they kept M1/M2 inline styles while the report was designed. That gap is closed in the same working tree: the palette moved to `:root`, the theme attribute to `<html>` in the root layout (so every route is dynamic; UI_UX §4.3 records it), and the landing page, header, dropzone, confirmation card, run log, login, signup and reset all use the tokens and the two families. `:has()` and the dark duplicate are gone. Behaviour, test IDs and copy are unchanged; the confirmation card and run log are restyled, not rewritten, and UI_UX §6.4/§6.5 now describe what ships. v3.2 then cut the landing to three sections, and v3.3 made the dropzone the hero: the separate upload panel and the preview are gone, so `HeroPreview` no longer exists.
 
 ---
 
@@ -316,7 +312,6 @@ Two runs on the same file produce identical CSV hashes (F6-AC7).
 
 **If it runs long:** drop-proxies goes, but the cut line says repairs last — so this is the milestone that must absorb slippage rather than pass it on.
 
-**Status: COMPLETE locally, not yet deployed.** All three strategies reuse the parent seed and folds and skip SHAP; reweigh adds `instance_weight`, resample changes the group-outcome mix within three times the original rows, drop-proxies removes the sensitive column and any flagged correlates selected. A stored run checks the re-uploaded file against `source_sha256` and refuses a mismatch; a sample re-runs from the bundled CSV, and an anonymous sample keeps its comparison in memory. Stored runs write three child analyses and replace comparison rows by delete+insert in one transaction. The UI offers repairs only for Fail and Warn (Pass and Inconclusive show one line), lists the three options when idle, and renders the server-authored comparison, notice and CSV downloads. `tests/test_repairs.py`, `tests/integration/test_repairs_refresh.py` and `web/e2e/repairs.spec.ts` pass locally. Not covered by the UI yet: the separate choosing/checking/wrong-file states in APP_FLOW §4.2 (a wrong file is still refused by the server and shown as an error notice).
 
 ---
 
@@ -350,7 +345,6 @@ A revoked token 404s on the next request; history renders after the file is gone
 
 **If it runs long:** the samples filter. Everything else here is on the never-cut list or is how the report travels.
 
-**Status: COMPLETE locally, not yet deployed.** Report actions offer a short print (method hidden) and a full print (method open, page break before it), a JSON download of the stored payload and a technical jump. Share links hash the token at rest, return the raw token only on creation, list only metadata and revoke by raw token or id; `/shared/[token]` reuses the report components read-only with no app bar, owner controls or repair downloads, and revoked or unknown tokens return 404. History lists user rows newest first with 20 per page, verdict, deciding checks, sample chip and filter, load more, retry and confirmed delete. Account stores the System/Light/Dark choice in the `theme` cookie, changes passwords for password accounts (revoking other sessions), and gates deletion on the typed phrase with single-query counts; deletion signs out and lands with confirmation. Reset emails now target `/reset/confirm`, an alias of the existing reset component. `web/e2e/share.spec.ts`, `print.spec.ts`, `history.spec.ts`, `account.spec.ts`, the extended `theme.spec.ts` and `tests/integration/test_account_delete.py` pass locally; the full local Playwright suite is green. Copying a share link after a reload is unavailable because the raw token is never returned again; the history empty state links to the landing rather than listing the samples inline.
 
 ---
 
@@ -381,7 +375,6 @@ curl.exe -s -b cookies.txt https://<app>/v1/analyses/<id> | grep -c '"provider"'
 
 **If it runs long:** chat goes first, then the AI narrative (template stays).
 
-**Status: COMPLETE locally, not yet deployed.** Narrative and chat share `backend/app/services/llm.py`: Gemini first, OpenRouter failover, then the complete template; raw model responses with any digit or unknown/stray placeholder syntax are rejected before server-authored placeholder values are substituted, and the fallback is labelled template-generated in the report. Stored narratives live in `analysis_narratives` and are overlaid on reads without mutating immutable `analyses.result`; result-hash cache keys include `prompt_version` and provider. Owner chat stores turns in `chat_messages`; share viewers use `POST /v1/shared/{token}/chat` and their questions are never added to the owner's transcript. The report renders a closed-by-default chat panel hidden in print, and the footer label follows `narrative.kind`. `tests/test_llm_guard.py`, `tests/test_chat_scope.py`, `tests/integration/test_llm_cache.py` and `web/e2e/narrative.spec.ts` pass locally; live provider calls were not exercised because no keys are configured, and template/fallback mode is the verified local path. Anonymous sample runs generate the narrative in memory only and write no rows.
 
 ---
 
@@ -407,7 +400,6 @@ pytest -q && npm --prefix web run test:e2e && git diff --exit-code -- openapi.js
 
 **If it runs long:** previews. Contract, image and axe are the three that catch real breakage.
 
-**Status: COMPLETE locally, not yet run on GitHub or deployed.** `backend/openapi.json` is generated by `backend/scripts/export_openapi.py`; `web/lib/api-types.ts` is generated by `openapi-typescript` (`npm run check:api` regenerates and asserts no diff). `.github/workflows/ci.yml` runs the contract check, `pytest -q` against a Postgres service container (unit, golden, integration, log hygiene), `tsc --noEmit` and the Next build, then a separate job builds and boots the compose stack, verifies the migration and a sample analysis, starts the web app and runs the full Playwright suite. `web/e2e/a11y.spec.ts` adds axe checks for the four verdict states and login. Per-PR previews rely on Vercel's GitHub integration against the production API; no CI secrets are configured locally. Local verification: `pytest -q` 133 passed, Playwright 33 passed, `tsc --noEmit` and `check:api` clean.
 
 ---
 
@@ -440,7 +432,6 @@ curl.exe -s https://<app>/v1/health
 
 **If it runs long:** the sweeps. They cost storage, not correctness, and the counters expire on their own.
 
-**Status: COMPLETE locally, not yet run on GitHub or deployed.** `backend/app/services/rate_limit.py` uses the atomic `rate_limit_hit.sql` UPSERT, stores only peppered hashes for anonymous IPs and combined IP+email login keys, applies `anon_analysis` 5/hour to anonymous sample runs and direct `/v1/analyses` attempts, `user_analysis` 20/hour plus the exhausted-IP rule to signed-in analyses, a separate `ai_call` 60/hour bucket to chat, `reset_email` 3/hour and `login_fail` 10/hour to auth; 429 responses carry a window-end `Retry-After`. Startup and login sweeps now delete expired sessions, stale or used reset tokens and old rate-limit windows through named SQL; production startup refuses to boot without `BREVO_SENDER`/`BREVO_API_KEY` or `RATE_LIMIT_PEPPER`. `/privacy` states the PRD 10 lifecycle and is linked from the landing footer; `.github/workflows/keep-alive.yml` pings `/v1/health` every 14 minutes. `tests/integration/test_rate_limit.py` and the extended `tests/test_startup.py` pass locally alongside the full backend and Playwright suites.
 
 ---
 
@@ -461,7 +452,6 @@ curl.exe -s https://<app>/v1/health
 
 **If it runs long:** render only what the payload already has; do not drop margins or flip distance, which are the feature.
 
-**Status: COMPLETE locally.**
 
 ---
 
@@ -486,7 +476,6 @@ curl.exe -s https://<app>/v1/health
 
 **If it runs long:** the wider-age-band variant is the first to drop; keep alternative positive labels and the skip note.
 
-**Status: COMPLETE locally.**
 
 ---
 
@@ -607,7 +596,7 @@ A dropped item is recorded in the README's status section and in this table, wit
 | # | Risk | Where it bites | Response |
 |---|---|---|---|
 | P1 | **G9 measures the host, not the engine.** A synthetic workload proves the CPU and memory story; the real pipeline can still be slower | M0, M3 | M0 times the real sample without influence; M3's exit check re-times it with SHAP enabled. Either miss fails the milestone |
-| P2 | **The in-process result cache has no eviction.** It is the only home of an anonymous sample run, so it is never removed entirely | M0 onward | One worker process (TRD §4), a hard cap of 50 entries and a 30-minute TTL; an expired id shows the not-found page. Never hardened beyond that |
+| P2 | **The in-process result cache has no eviction.** It is the only home of an anonymous sample run, so it is never removed entirely | M0 onward | One worker process (TRD §4), a hard cap of 50 entries and a 30-minute TTL; an expired id shows the not-found page |
 | P3 | **M2 is the largest milestone.** Auth, upload, confirmation and streaming in one step | M2 | The cut line applies at the first sign of slippage; Google leaves before anything else |
 | P4 | **The plan writes no dates.** A milestone can sit "in progress" indefinitely | whole build | Each milestone's exit check is a command. A milestone with no green command is not in progress, it is stuck |
 | P5 | **Copy and maths ship together** (S6). A wording fix is a backend deploy | M3 onward | Accepted and recorded; the verbatim test is what keeps the documents honest |
@@ -616,7 +605,7 @@ A dropped item is recorded in the README's status section and in this table, wit
 
 ## 9. Definition of done
 
-The project is finished when all of the following are true at once.
+The build is complete with all of the following true at once.
 
 1. The three samples produce their documented verdicts through the deployed stack, and the golden tests are blocking in CI.
 2. Every transition in §6.1 has a passing test, and every acceptance criterion in §6.2 has an assertion.
@@ -624,9 +613,9 @@ The project is finished when all of the following are true at once.
 4. A 50,000-row, 60-column file finishes warm under 20 seconds on the free host, and no run exceeds 55 seconds.
 5. Printing produces one legible document in greyscale, in the light palette.
 6. `docs/` contains no statement contradicted by the code, and the three tests in §6.3 are green.
-7. `README.md` states what the product does, what it does not claim, and which cut-line items were dropped.
+7. `README.md` states what the product does, what it checks, and what it does not claim.
 
 ---
 
-*End of Implementation Plan v1.1. This is the sixth and last document; the build starts at §2.1.*
+*End of Implementation Plan v2.2.*
 

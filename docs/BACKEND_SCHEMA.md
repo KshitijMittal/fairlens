@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| **Version** | 2.3 (24 Dec: F13 stress and definition-sensitivity fields inside `analyses.result`; no DDL change) |
-| **Status** | Decisions closed (8 of 8). Implementation Plan written. |
+| **Version** | 2.3 |
+| **Status** | Implemented. Decisions closed. |
 | **Date** | 28 October 2026 |
-| **Baseline** | `docs/PRD.md` (v2.3 incl. §8.5 correction), `docs/TRD.md` (v2.4), `docs/APP_FLOW.md` (v2.3), `docs/UI_UX.md` (v3.3) |
+| **Baseline** | `docs/PRD.md` (v2.3 incl. §8.5 correction), `docs/TRD.md` (v2.4), `docs/APP_FLOW.md` (v2.3), `docs/UI_UX.md` (v3.5) |
 | **Companion** | `backend/app/db/migrations/*.sql` — this document is the specification; those files are the implementation |
 | **Next document** | `docs/IMPLEMENTATION_PLAN.md` (written; a change here requires a matching change there) |
 
@@ -143,6 +143,9 @@ Zero rows expected. The database can check the column's shape and its agreement 
 | 0012 | `0012_llm_cache.sql` | `llm_cache` |
 | 0013 | `0013_top_level_analyses.sql` | the history view |
 | 0014 | `0014_immutability.sql` | the update-rejection function and four triggers |
+| 0015 | `0015_user_profile.sql` | `users` profile columns (`job_role`, `organisation`, `use_case`) |
+| 0016 | `0016_user_profile_details.sql` | `users` profile detail columns (`job_title`, `sector`, `team_size`, `experience_level`) |
+| 0017 | `0017_trim_use_cases.sql` | folds retired `use_case` values into `other` |
 
 Before any of these, the runner creates its own table — it is not a migration, because the runner needs it to know which migrations to run:
 
@@ -185,7 +188,7 @@ create unique index users_google_sub_uniq  on users (google_sub)
 
 | Column | Why |
 |---|---|
-| `password_hash` nullable | Google-only accounts have no password. The hash is argon2id, or bcrypt if the host cannot install argon2 (TRD §5.3) |
+| `password_hash` nullable | Google-only accounts have no password. The hash is argon2id (TRD §5.3) |
 | `google_sub` nullable and unique | Google's stable subject identifier. The email is not an identifier — addresses change hands |
 | `password_changed_at` | Reset tokens issued before this instant are dead. One column replaces a token-invalidation table |
 | `display_name` | Shown in the header. Never used for authorisation |
@@ -939,7 +942,6 @@ Every query is a named file under `backend/app/db/queries/`, loaded at import, p
 | `analyses_by_id.sql` / `analyses_for_user.sql` | Report and history | `GET /analyses/{id}`, `/history` |
 | `analyses_delete.sql` | Owner deletion | `DELETE /analyses/{id}` |
 | `analyses_by_share_token.sql` | Share read path | `/shared/{token}` |
-| `checks_by_analysis.sql` / `groups_by_analysis.sql` | Per-check and per-group rows: the queryable projection of the stored payload | history, repairs, consistency check |
 | `repairs_delete.sql` / `repairs_insert.sql` / `repairs_by_analysis.sql` | The three-strategy comparison: read for the report, replaced as a set on re-run | `GET /analyses/{id}`, `/analyses/{id}/repairs` |
 | `chat_insert.sql` / `chat_by_analysis.sql` | Chat | `/analyses/{id}/chat` |
 | `shares_insert.sql` / `shares_by_hash.sql` / `shares_delete.sql` / `shares_touch.sql` | Share lifecycle | `/analyses/{id}/shares`, `/shared/{token}` |
@@ -1022,4 +1024,4 @@ A checklist for review, because the promise is the product.
 
 ---
 
-*End of Backend Schema v2.2. The Implementation Plan is written and starts after day zero.*
+*End of Backend Schema v2.3.*

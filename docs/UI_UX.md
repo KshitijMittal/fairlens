@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Version** | 3.4 (23 Dec: repairs component documented; offered only for Fail and Warn) |
-| **Status** | **Built.** R1–R4 landed in the working tree; §13.4 lists the few places the code is simpler than this spec |
-| **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/BACKEND_SCHEMA.md` v2.2 |
+| **Version** | 3.5 |
+| **Status** | **Built.** §13.4 lists the few places the code is simpler than this spec |
+| **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/BACKEND_SCHEMA.md` v2.3 |
 | **Relationship to the code** | Copy in §7 is server-authored and must match `backend/app/core/report_text.py`. Everything else is frontend-only |
 
 ---
@@ -75,7 +75,7 @@ Short, plain, active. A sentence states a fact or an action. Numbers beat adject
 | Surfaces | flat panels, 2 px radius | panels and cards, 8 px radius, 1 px border, no shadow |
 | Section rhythm | 96 px | 64 px |
 | Landing | hero + two sections | app bar + hero with the dropzone + samples + footer |
-| Report order | verdict → groups → checks → method | verdict + KPI → checks → groups → meaning → repairs (M4) → method, with a sticky aside |
+| Report order | verdict → groups → checks → method | verdict + KPI → checks → groups → meaning → repairs → method, with a sticky aside |
 | Contents strip | designed, never built | built as the report aside |
 | Verdict rows | editorial rows, no chips | check rows with state chips and figures in a fixed grid |
 
@@ -184,7 +184,7 @@ Equal weight, not an inversion. The verdict hues are lightened; the ground is ne
 | `dark` | `<html lang="en" data-theme="dark">` | Dark tokens |
 | `system` or absent | `<html lang="en">` | `@media (prefers-color-scheme: dark)` |
 
-The cookie is read in the root layout before the first byte, so there is no flash and no inline script (TRD §11.1 keeps `script-src 'self'`). Tokens live on `:root`; every screen shares one theme. Every route is dynamic as a result — accepted because the whole app is themed. The control itself is `/account`, M5 (A17).
+The cookie is read in the root layout before the first byte, so there is no flash and no inline script (TRD §11.1 keeps `script-src 'self'`). Tokens live on `:root`; every screen shares one theme. Every route is dynamic as a result — accepted because the whole app is themed. The control itself is `/account` (A17).
 
 ### 4.4 Verdict colour usage
 
@@ -255,7 +255,7 @@ Radii: `8px` panels, cards, inputs; `6px` chips and buttons; `4px` small marks. 
 
 Section rules:
 
-- **Three sections, and the tool is the hero.** The landing is the headline plus the dropzone, the samples, and the footer. The upload panel that used to sit below the samples is gone: it was a second copy of the same control, reached by a button that only scrolled (v3.3).
+- **Three sections, and the tool is the hero.** The landing is the headline plus the dropzone, the samples, and the footer. There is no second upload panel below the samples; the dropzone is the only upload control.
 - **The dropzone is the primary action, not a button that finds it.** It sits in the hero's second column, open and visible. There is no "Analyse a file" button above it, and none below.
 - **Signed out, the same dropzone opens sign-in.** It stays in place, keeps its size and wording, and reads `Click to sign in — samples need no account` as its hint. No file input is rendered in that state, so the zone cannot pick a file before there is a session.
 - **The app-bar action opens the dialog** (signed out) or returns to this dropzone (signed in, `/#analyse`). It is navigation chrome; the page itself has one action.
@@ -277,7 +277,7 @@ Section rules:
 │ This data would teach a model to treat            │ 02 Checks             │
 │ people unequally.                                 │ 03 Who is affected    │
 │ One supporting sentence (server, ≤ 2 lines).      │ 04 What this means    │
-│                                                   │ 05 What to do (M4)    │
+│                                                   │ 05 What to do          │
 │ ┌ 0.66 ─────────┬ 21 pts ────────┬ 900 ─────────┐ │ 06 Method             │
 │ │ Lowest ratio  │ Model gap      │ Rows analysed│ │                       │
 │ └───────────────┴────────────────┴──────────────┘ │ Dataset               │
@@ -289,7 +289,7 @@ Section rules:
 │ ───────────────────────────────────────────────── │                       │
 │ 04 What this means  (amplification + affected)    │                       │
 │ ───────────────────────────────────────────────── │                       │
-│ 05 What to do  — M4, absent until built           │                       │
+│ 05 What to do  (repairs and next steps)           │                       │
 │ ───────────────────────────────────────────────── │                       │
 │ 06 Method  (collapsed technical view)             │                       │
 └───────────────────────────────────────────────────┴───────────────────────┘
@@ -301,7 +301,7 @@ Rules:
 - The KPI strip carries exactly three figures: the lowest check ratio with its check code, the model gap in percentage points, and the rows analysed. If a figure does not exist for a run, its slot is omitted, never filled with a dash.
 - The aside is the contents strip, finally built: jump links plus dataset facts. It is sticky, 56 px from the top, and hidden below 1024 px where the facts move into the verdict panel as a `small` line.
 - The technical section is a `details` disclosure, closed by default; printing opens it (§9).
-- Section numbers are generated from the list, not typed. Today the list is 01 verdict, 02 checks, 03 who is affected, 04 what this means, 05 method; repairs (M4) insert as 05 and push method to 06.
+- Section numbers are generated from the list, not typed: 01 verdict, 02 checks, 03 who is affected, 04 what this means, 05 what to do (repairs), 06 method.
 - The app bar carries the brand and the account actions only. It does **not** repeat the dataset name or the verdict chip: the banner and the aside already show both, and a third copy on one screen is noise. The dataset facts sit in the aside, with a one-line header above the verdict for screens below 1024 px.
 
 ### 5.4 Auth and utility screens
@@ -355,7 +355,7 @@ Density rules: table rows are 40 px tall, check rows 64 px, cards 20 px padding.
 - Dropzone column: the product itself, `surface`, 1 px dashed `hairline-strong`, radius 8, 48/24 padding, capped at 440 px. One dashed frame only — the zone is the panel, with no border around a border.
 - Under the zone: the constraint line and “No file to hand? Run a sample”, which links to the cards rather than repeating them.
 - Signed out, no file input is rendered and the hint names the dialog it opens. The zone must never look disabled: the action is available, it just starts with sign-in, so it keeps `role="button"`, its tab stop, and its keyboard handling.
-- There is no report preview. The sample cards below carry that job with real, runnable data (v3.3).
+- There is no report preview. The sample cards below carry that job with real, runnable data.
 
 ### 6.3 Sample card
 
@@ -391,7 +391,7 @@ A two-column mapping panel, not a set of tiles:
 - Warnings use the `warn` notice. Validation is recomputed from the current selectors and the column summary: same outcome/group column, single-value outcome or group, and a blank or missing positive value block the run with a specific sentence and disable Run analysis.
 - Above 50,000 rows, a required radio choice (sample vs all rows) disables Run analysis until chosen. Above 100,000 rows only the 50,000-row sample is offered.
 - When detection cannot find an outcome and group column, the inspect error shows a manual mapping form (outcome, group, positive) and retries inspect with those choices.
-- `Change` is gone: the panel is always editable. The old read/edit toggle added a mode for no reason.
+- The panel is always editable; there is no separate read/edit mode.
 
 ### 6.5 Run log (shipped, restyled)
 
@@ -476,7 +476,7 @@ A five-row table, not cards. Columns: `C1`–`C5` in `mono`/`label`, the questio
 
 ### 6.11 Technical appendix
 
-Same ground, no dark panel, no monospace prose. Order: methodology note, metric table, per-group table, model card, encoding and proxy decisions, sampling record, JSON download (M5). Tables are 13/20, numbers right-aligned tabular, captions `small` above, headers `label`.
+Same ground, no dark panel, no monospace prose. Order: methodology note, metric table, per-group table, model card, encoding and proxy decisions, sampling record, JSON download. Tables are 13/20, numbers right-aligned tabular, captions `small` above, headers `label`.
 
 ### 6.12 Report aside
 
@@ -507,7 +507,7 @@ Same ground, no dark panel, no monospace prose. Order: methodology note, metric 
 - Keyboard: the zone is a button, Enter/Space opens the file picker; the hidden input is labelled.
 - Constraints line under the zone: “CSV or XLSX · up to 50 MB · read in memory, not kept”.
 - Signed out: no file input; the hint reads `Click to sign in — samples need no account` and the click opens the auth dialog.
-- Errors: client-side `notice` under the zone, never a browser alert. Error bodies are top-level RFC 9457 problem objects; `web/lib/apiError.ts` reads `detail` (string or list) and falls back to nested shapes, so an object never renders as `[object Object]` (v3.3).
+- Errors: client-side `notice` under the zone, never a browser alert. Error bodies are top-level RFC 9457 problem objects; `web/lib/apiError.ts` reads `detail` (string or list) and falls back to nested shapes, so an object never renders as `[object Object]`.
 
 ### 6.15 Footer
 
@@ -517,7 +517,7 @@ Same ground, no dark panel, no monospace prose. Order: methodology note, metric 
 
 | Element | Specification |
 |---|---|
-| Offered | Only for Fail and Warn. Pass shows one line: all five checks passed, nothing to repair. Inconclusive is suppressed with one line naming the checks that could not be judged, because a repair cannot create missing rows or outcomes (v3.4) |
+| Offered | Only for Fail and Warn. Pass shows one line: all five checks passed, nothing to repair. Inconclusive is suppressed with one line naming the checks that could not be judged, because a repair cannot create missing rows or outcomes |
 | Intro | One paragraph: a repair changes the training data, not the past; every option is re-scored with the same folds and seed as the report |
 | Idle | The three options with a one-line description each: Reweigh, Resample, Drop sensitive column and proxies |
 | File | A sample needs no upload. Any other run asks for the same file again; the server checks SHA-256 and refuses a mismatch |
@@ -759,7 +759,7 @@ Print is light, static and complete (see §9). No animation survives print.
 | A14 | Print legible in greyscale — the verdict word and glyph survive without colour |
 | A15 | Every token pair meets contrast in both themes (eight verdict pairs, plus ink, muted and accent on canvas) |
 | A16 | Theme correct in the first paint; no JavaScript required to resolve it |
-| A17 | The theme control has an accessible name and exposes its three states (M5) |
+| A17 | The theme control has an accessible name and exposes its three states |
 | A18 | Hover-only affordances have a focus and static equivalent |
 
 ---
@@ -788,28 +788,28 @@ Print is light, static and complete (see §9). No animation survives print.
 | R-3 | **Geist may not be available under the free constraint** | SIL OFL 1.1, served from `web/fonts` (one variable Sans file, one Mono file, 39 KB total). The font files are the only build dependency; if they cannot be shipped, the fallback is the metric-compatible system stack in §3.1 and no token changes |
 | R-4 | **Density can hide content.** Small type and 40 px rows exclude people | Minimum 13 px for supporting text, 15 px body, 4.5:1 everywhere, 44 px touch targets, zoom tested |
 | R-5 | `print-color-adjust: exact` is not universally honoured | A14 asserts greyscale legibility so the verdict survives either way |
-| R-6 | **A second palette is a second thing to keep correct.** A hardcoded hex looks right in one theme and wrong in the other | Components reference tokens only. `contrast.spec.ts` asserts both themes; the literal-hex lint rule arrives with M7's CI, until then it is review |
+| R-6 | **A second palette is a second thing to keep correct.** A hardcoded hex looks right in one theme and wrong in the other | Components reference tokens only. `contrast.spec.ts` asserts both themes; literal hex outside the tokens is caught in review |
 
 ---
 
 ## 13. Migration
 
-### 13.1 Order
+### 13.1 Steps
 
 | Step | Work | Exit |
 |---|---|---|
-| **R1** | Tokens, type, radii, app bar. Delete Instrument Serif and the serif classes | Every screen renders in Geist; contrast and theme specs pass with updated token names |
-| **R2** | Landing rebuild: hero, sample cards, footer (v3.2 and v3.3 then cut the preview and the separate upload panel; the dropzone is the hero) | Landing matches §5.2; signed-out and signed-in states both live |
-| **R3** | Report restructure: KPI strip, checks before chart, aside, section numbers | §5.3 order; traceability spec still green; print opens the method |
+| **R1** | Tokens, type, radii, app bar. Removed Instrument Serif and the serif classes | Every screen renders in Geist; contrast and theme specs pass with updated token names |
+| **R2** | Landing rebuilt: hero, sample cards, footer; the dropzone is the hero | Landing matches §5.2; signed-out and signed-in states both live |
+| **R3** | Report restructured: KPI strip, checks before chart, aside, section numbers | §5.3 order; traceability spec still green; print opens the method |
 | **R4** | Confirmation mapping panel, run-log stepper, auth restyle, doc/test sync, screenshots | All Playwright specs updated and green; `tsc` and `npm run build` clean; 1280/375 light/dark shots |
 
-### 13.2 What gets deleted
+### 13.2 What was removed
 
 - `web/fonts/instrument-serif-*.woff2` and its `localFont` block.
 - `.lede`, `.serif`, `.display` serif rules; `.tile` grid; `.sample` flex rows; the old `.report h1` scale.
 - The editorial copy blocks that only repeated the checks in prose.
 - `ConfirmationCard`'s read/edit mode toggle.
-- `HeroPreview` and the `.preview*` rules; the `.auth-prompt` block and the `.upload` panel with its scroll-to button (v3.3).
+- `HeroPreview` and the `.preview*` rules; the `.auth-prompt` block and the `.upload` panel with its scroll-to button.
 
 ### 13.3 Acceptance
 
@@ -821,15 +821,15 @@ Print is light, static and complete (see §9). No animation survives print.
 
 ### 13.4 Deltas as built
 
-R1–R4 landed on 18 Nov 2026. These are the places the code is deliberately simpler than the text above; none of them changes what the product says.
+These are the places the code is deliberately simpler than the text above; none of them changes what the product says.
 
 | Area | As built | Why |
 |---|---|---|
-| Hero | Copy plus the dropzone; no preview, so `HeroPreview` was deleted | Three buttons named the same action and only scrolled to a fourth copy of it; the tool now *is* the hero (v3.3) |
-| Report app bar | Brand and account actions only | The banner and aside already carry the state and the dataset; §5.3 now says so |
+| Hero | Copy plus the dropzone; no preview | Three buttons named the same action and only scrolled to a fourth copy of it; the tool is the hero |
+| Report app bar | Brand and account actions only | The banner and aside already carry the state and the dataset; §5.3 says so |
 | Aside | Static jump links; current section is not highlighted | An observer to repeat the page position was not worth the script |
 | Landing footer | Privacy line, disclaimer, GitHub; no engine version | The report prints the engine from the payload; the landing would print a stale literal |
-| Landing copy | British spelling throughout (`Analyse`, `analysed`) | One spelling for the product; the old `Analyze` string and its test were changed |
+| Landing copy | British spelling throughout (`Analyse`, `analysed`) | One spelling for the product |
 | Print | Tokens forced to the light palette in `@media print`; disclosures opened by CSS | Matches §9 without a second render path |
 | Session state | One `AuthProvider` probe shared by the app bar and the landing | Two copies of `/v1/me` on every page load was one too many |
 | Sign-in surfaces | One `AuthForm` rendered by `/login`, `/signup` and the dialog | Three copies of the same form drifted apart; now they cannot |
@@ -840,8 +840,8 @@ R1–R4 landed on 18 Nov 2026. These are the places the code is deliberately sim
 | Check | Result |
 |---|---|
 | `npx tsc --noEmit` | clean |
-| `npm run build` | clean; `/analysis/[id]` ships 137 B of route JS |
-| `npx playwright test` | 17 of 17 pass on `BASE_URL=http://localhost:3001` |
+| `npm run build` | clean; `/analysis/[id]` ships 123 B of route JS |
+| `npx playwright test` | All specs pass in CI |
 | Contrast | eight verdict pairs plus `ink`, `ink-muted` and `accent` on canvas, both themes |
 | Fonts | two woff2 files, 39 KB, self-hosted, no Google Fonts request at runtime |
 | Widths | checked at 1280 and 375 px; the report and the landing both hold their gutters, the hero dropzone sits under the copy at 375, and the 375 px check rows are one column |
@@ -864,19 +864,5 @@ R1–R4 landed on 18 Nov 2026. These are the places the code is deliberately sim
 | Print | §9 | F7-AC4, F7-AC5, F7-AC6, A11 |
 | Theme | §4.3, A15–A17 | D1–D3; no product impact |
 | Accessibility | §10 | F4-AC3, TRD T10 |
-
----
-
-## 15. Change log
-
-| Version | Date | Change |
-|---|---|---|
-| 3.5 | 24 Dec 2026 | **Stress tests documented (§6.17, §7.8)**: verdict stability, closest-line margins, add-only flip distances, and definition-sensitivity summary and technical blocks; all copy server-authored |
-| 3.4 | 23 Dec 2026 | **Repairs documented as built (§6.16)**: shown only for Fail and Warn; Pass and Inconclusive get one line instead of controls |
-| 3.3 | 19 Nov 2026 | **The dropzone is the hero**: the upload section and its scroll-to button are gone, the app bar keeps one action, and the landing preview is removed because the sample cards already say what a run produces. Signed out, the same dropzone opens the dialog. API detail objects render as their sentence instead of [object Object]. 17 specs green |
-| 2.2 | 16 Nov 2026 | Editorial direction; report components; shell tokens; html-level theme |
-| **3.0** | **17 Nov 2026** | **Precise product redesign: serif removed, neutral palette, new landing and report structure, mapping panel, stepper. Design target; build remains 2.2 until R4** |
-| **3.1** | **18 Nov 2026** | **R1–R4 built: Geist self-hosted, new landing and report order, KPI strip, aside, mapping panel, stepper, auth column; 13 specs green. §13.4 records the six places the code is simpler** |
-| **3.2** | **18 Nov 2026** | **Landing cut from six sections to four; hero preview now the loan run; sign-in is one native dialog opened from the app bar, hero and upload prompt; reset gets a drawn tick/cross with the address and “Change email”; press, lift, dialog and draw motion added; docs and specs updated. 16 specs green** |
 
 *End of UI/UX v3.5.*

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Version** | 2.3 (30 Oct: password reset by Brevo HTTPS API, no SMTP; backend host is a free Gradio Space) |
-| **Status** | Decisions closed. Implementation Plan written. |
+| **Status** | Implemented. Decisions closed. |
 | **Date** | 26 October 2026 |
 | **Product** | FairLens — pre-flight bias check for training data |
 | **Supersedes** | The v1 Streamlit app in this repository (deleted, not amended) |
@@ -613,4 +613,4 @@ Every product decision traced to where it is enforced.
 
 ---
 
-*End of PRD v2.3. The Implementation Plan is written and starts after day zero.*
+*End of PRD v2.3.*
