@@ -34,6 +34,24 @@ export default function Dropzone({
     }
   }, [disabled]);
 
+  const validateAndSelect = useCallback((file: File) => {
+    setError(null);
+
+    const ext = "." + file.name.split(".").pop()?.toLowerCase();
+    if (!acceptedTypes.includes(ext)) {
+      setError(`Only ${acceptedTypes.join(", ")} files are supported.`);
+      return;
+    }
+
+    const maxSizeBytes = maxSizeMB * 1024 * 1024;
+    if (file.size > maxSizeBytes) {
+      setError(`File is ${(file.size / 1024 / 1024).toFixed(1)} MB. Maximum is ${maxSizeMB} MB.`);
+      return;
+    }
+
+    onFileSelect(file);
+  }, [acceptedTypes, maxSizeMB, onFileSelect]);
+
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -48,7 +66,7 @@ export default function Dropzone({
     if (file) {
       validateAndSelect(file);
     }
-  }, [disabled]);
+  }, [disabled, locked, onLockedClick, validateAndSelect]);
 
   const handleClick = () => {
     if (locked) {
@@ -65,28 +83,7 @@ export default function Dropzone({
     if (file) {
       validateAndSelect(file);
     }
-    // Reset input so same file can be selected again
     e.target.value = "";
-  };
-
-  const validateAndSelect = (file: File) => {
-    setError(null);
-
-    // Check extension
-    const ext = "." + file.name.split(".").pop()?.toLowerCase();
-    if (!acceptedTypes.includes(ext)) {
-      setError(`Only ${acceptedTypes.join(", ")} files are supported.`);
-      return;
-    }
-
-    // Check size (client-side, server enforces too)
-    const maxSizeBytes = maxSizeMB * 1024 * 1024;
-    if (file.size > maxSizeBytes) {
-      setError(`File is ${(file.size / 1024 / 1024).toFixed(1)} MB. Maximum is ${maxSizeMB} MB.`);
-      return;
-    }
-
-    onFileSelect(file);
   };
 
   const inputAccept = acceptedTypes.join(",");

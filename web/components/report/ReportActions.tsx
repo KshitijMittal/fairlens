@@ -33,7 +33,6 @@ function day(iso: string): string {
 export default function ReportActions({
   result,
   viewer = false,
-  token,
 }: {
   result: Analysis;
   viewer?: boolean;
@@ -41,6 +40,7 @@ export default function ReportActions({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const originalTitle = useRef<string | null>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const [shares, setShares] = useState<ShareRow[]>([]);
   const [shareError, setShareError] = useState<string | null>(null);
@@ -53,14 +53,17 @@ export default function ReportActions({
         credentials: "include",
         cache: "no-store",
       });
-      if (!res.ok) return;
-      const body = await res.json();
+      const body = await res.json().catch(() => null);
+      if (!res.ok) {
+        setShareError(apiError(body, res.status));
+        return;
+      }
       setShares((body.shares ?? []).map((row: ShareRow) => ({
         ...row,
         token: savedToken(result.id, row.id),
       })));
     } catch {
-      // A missing list is not worth blocking the report.
+      setShareError("Your share links could not be loaded. Check your connection.");
     }
   }, [result.id]);
 
@@ -81,6 +84,7 @@ export default function ReportActions({
   }, [menuOpen]);
 
   function printReport(mode: "short" | "full") {
+    originalTitle.current ??= document.title;
     document.documentElement.dataset.print = mode;
     const created = new Date(result.created_at).toISOString().slice(0, 10);
     document.title = `${result.dataset.name} - FairLens - ${created}`;
@@ -91,6 +95,15 @@ export default function ReportActions({
     }
     window.print();
   }
+
+  useEffect(() => {
+    const restore = () => {
+      delete document.documentElement.dataset.print;
+      if (originalTitle.current !== null) document.title = originalTitle.current;
+    };
+    window.addEventListener("afterprint", restore);
+    return () => window.removeEventListener("afterprint", restore);
+  }, []);
 
   function downloadJson() {
     const name = result.dataset.name.replace(/\.[^.]+$/, "") || "fairlens-report";
@@ -153,7 +166,7 @@ export default function ReportActions({
       try {
         window.sessionStorage.removeItem(tokenKey(result.id, row.id));
       } catch {
-        // ignore
+        // Storage can be unavailable; the share is still removed from the list.
       }
     } catch {
       setShareError("The link could not be revoked. Check your connection.");

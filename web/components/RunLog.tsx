@@ -87,7 +87,7 @@ export default function RunLog({
             try {
               frame = JSON.parse(line);
             } catch {
-              continue;
+              throw new Error("The analysis response was unreadable.");
             }
             if (!mounted) return;
             setFrames((prev) => [...prev, frame]);

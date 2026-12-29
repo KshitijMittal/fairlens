@@ -36,6 +36,20 @@ export default function AuthForm({
   }, []);
 
   useEffect(() => {
+    const reason = new URLSearchParams(window.location.search).get("error");
+    if (!reason) return;
+    const messages: Record<string, string> = {
+      google_account_exists:
+        "An account with this email already exists. Sign in with your email and password.",
+      google_denied: "Google sign-in was cancelled.",
+      email_not_verified: "Your Google email address is not verified.",
+      invalid_state: "Google sign-in expired. Try again.",
+      invalid_verifier: "Google sign-in expired. Try again.",
+    };
+    setError(messages[reason] ?? "Google sign-in could not be completed. Try again.");
+  }, []);
+
+  useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
 
