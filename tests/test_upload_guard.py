@@ -197,6 +197,62 @@ async def test_xlsx_unknown_sheet_is_422():
 
 
 @pytest.mark.asyncio
+async def test_xlsx_row_and_column_caps_are_enforced_while_streaming(monkeypatch):
+    monkeypatch.setattr(upload, "MAX_ROWS", 60)
+    monkeypatch.setattr(upload, "MAX_COLUMNS", 2)
+    data = _workbook()
+    request = _Request({"content-length": str(len(data))})
+
+    _bytes, _type, frame, _meta = await validate_and_read_upload(
+        request, _file(data, "data.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    assert frame.shape == (60, 2)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["a", "b", "c"])
+    for i in range(60):
+        ws.append([i, i % 3, i])
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    wide = buffer.getvalue()
+    with pytest.raises(UploadError) as exc:
+        await validate_and_read_upload(
+            _Request({"content-length": str(len(wide))}),
+            _file(wide, "wide.xlsx",
+                  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    assert exc.value.status_code == 422
+    assert exc.value.detail["code"] == "too_many_columns"
+
+    tall_bytes = _workbook_to_bytes(rows=70)
+    with pytest.raises(UploadError) as exc:
+        await validate_and_read_upload(
+            _Request({"content-length": str(len(tall_bytes))}),
+            _file(tall_bytes, "tall.xlsx",
+                  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+    assert exc.value.detail["code"] == "too_many_rows"
+    assert exc.value.detail["sample_offer"] == {"rows": 50_000}
+
+    _bytes, _type, frame, _meta = await validate_and_read_upload(
+        _Request({"content-length": str(len(tall_bytes))}),
+        _file(tall_bytes, "tall.xlsx",
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+        allow_oversize=True)
+    assert frame.shape == (70, 2)
+
+
+def _workbook_to_bytes(rows: int) -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["a", "b"])
+    for i in range(rows):
+        ws.append([i, i % 3])
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+@pytest.mark.asyncio
 async def test_xlsx_returns_parsed_frame_and_sheet_metadata():
     wb = openpyxl.Workbook()
     ws = wb.active

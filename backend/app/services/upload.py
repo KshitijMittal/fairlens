@@ -9,15 +9,11 @@
 """
 import hashlib
 import io
-import logging
 import mimetypes
-from typing import BinaryIO
 
 import openpyxl
 import pandas as pd
 from fastapi import HTTPException, Request, UploadFile
-
-logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50 MB
 MAX_ROWS = 100_000
@@ -62,7 +58,6 @@ async def validate_and_read_upload(
     file_type is "csv" or "xlsx". The frame is already parsed, so callers do not
     read the file twice. Raises UploadError on any validation failure.
     """
-    # 1. Content-Length is required (411) and checked before reading (413).
     content_length = request.headers.get("content-length")
     if content_length is None:
         raise UploadError(
@@ -84,7 +79,6 @@ async def validate_and_read_upload(
             413,
         )
 
-    # 2. Streamed read capped at MAX_FILE_SIZE regardless of the header.
     chunks = []
     total = 0
     while chunk := await file.read(1024 * 1024):
@@ -108,17 +102,14 @@ async def validate_and_read_upload(
             415,
         )
 
-    # 3. Extension and magic-byte sniff
     filename = file.filename or ""
     ext = "." + filename.split(".")[-1].lower() if "." in filename else ""
     mime_type = file.content_type or mimetypes.guess_type(filename)[0] or ""
 
     file_type = _detect_file_type(file_bytes, ext, mime_type)
 
-    # 4. Parse once with row/column limits
-    frame, parse_meta = _read_table(file_bytes, file_type, sheet)
+    frame, parse_meta = _read_table(file_bytes, file_type, sheet, allow_oversize=allow_oversize)
 
-    # 5. Row and column caps
     if frame.shape[0] > MAX_ROWS and not allow_oversize:
         raise UploadError(
             "too_many_rows",
@@ -175,30 +166,24 @@ def validate_clean_shape(frame: pd.DataFrame) -> None:
 
 def _detect_file_type(file_bytes: bytes, ext: str, mime_type: str) -> str:
     """Detect file type from extension, MIME, and magic bytes."""
-    # Check extension first
     if ext in ALLOWED_EXTENSIONS:
         if ext == ".xlsx":
             return "xlsx"
         if ext == ".csv":
             return "csv"
 
-    # Check MIME type
     if mime_type in ALLOWED_MIME_TYPES:
         if "spreadsheetml" in mime_type or "octet-stream" in mime_type:
-            # Could be xlsx, check magic bytes
             if file_bytes[:4] == b"PK\x03\x04":  # ZIP signature (xlsx is a zip)
                 return "xlsx"
         if mime_type == "text/csv":
             return "csv"
 
-    # Check magic bytes
     if file_bytes[:4] == b"PK\x03\x04":
         return "xlsx"
 
-    # Default to CSV for text-like content
     try:
         text = file_bytes[:CSV_SNIFF_BYTES].decode("utf-8")
-        # Check if it looks like a CSV (has delimiters)
         if "," in text or ";" in text or "\t" in text:
             return "csv"
     except UnicodeDecodeError:
@@ -213,7 +198,8 @@ def _detect_file_type(file_bytes: bytes, ext: str, mime_type: str) -> str:
 
 
 def _read_table(file_bytes: bytes, file_type: str,
-                sheet_name: str | None = None) -> tuple[pd.DataFrame, dict]:
+                sheet_name: str | None = None,
+                allow_oversize: bool = False) -> tuple[pd.DataFrame, dict]:
     """Parse CSV or an XLSX sheet (the first unless named), with parse metadata."""
     if file_type == "csv":
         from app.services.parsing import ParseError, read_csv
@@ -223,6 +209,7 @@ def _read_table(file_bytes: bytes, file_type: str,
         except ParseError as exc:
             raise UploadError("unsupported_file", "Could not parse CSV", str(exc), 415)
 
+    wb = None
     try:
         wb = openpyxl.load_workbook(io.BytesIO(file_bytes), read_only=True, data_only=True)
         if sheet_name is not None and sheet_name not in wb.sheetnames:
@@ -233,8 +220,9 @@ def _read_table(file_bytes: bytes, file_type: str,
                 422,
             )
         sheet = wb[sheet_name] if sheet_name is not None else wb.worksheets[0]
-        rows = list(sheet.iter_rows(values_only=True))
-        if not rows:
+        rows_iter = sheet.iter_rows(values_only=True)
+        first = next(rows_iter, None)
+        if first is None:
             raise UploadError(
                 "unsupported_file",
                 "Empty spreadsheet",
@@ -242,8 +230,32 @@ def _read_table(file_bytes: bytes, file_type: str,
                 415,
             )
         headers = [str(h).strip().lower().replace(" ", "_") if h is not None else f"col_{i}"
-                   for i, h in enumerate(rows[0])]
-        frame = pd.DataFrame(rows[1:], columns=headers)
+                   for i, h in enumerate(first)]
+        if len(headers) > MAX_COLUMNS:
+            raise UploadError(
+                "too_many_columns",
+                "Too many columns",
+                f"The file has {len(headers)} columns. The maximum is {MAX_COLUMNS}.",
+                422,
+            )
+        # shortcut: sampled uploads accept up to ten times the normal row cap;
+        # revisit if legitimate files need more than 1,000,000 rows.
+        max_rows = MAX_ROWS * 10 if allow_oversize else MAX_ROWS
+        data_rows = []
+        for row in rows_iter:
+            if len(data_rows) >= max_rows:
+                if allow_oversize:
+                    detail = (f"The file has more than {max_rows:,} rows. "
+                              f"The maximum for a sampled analysis is {max_rows:,}.")
+                    extra = {}
+                else:
+                    detail = (f"The file has more than {MAX_ROWS:,} rows. "
+                              f"The maximum is {MAX_ROWS:,}. You can analyse a random "
+                              f"{MAX_SAMPLE_ROWS:,}-row sample instead.")
+                    extra = {"sample_offer": {"rows": MAX_SAMPLE_ROWS}}
+                raise UploadError("too_many_rows", "Too many rows", detail, 422, **extra)
+            data_rows.append(row)
+        frame = pd.DataFrame(data_rows, columns=headers)
         return frame, {"encoding": "xlsx", "delimiter": "n/a",
                        "sheet": sheet.title, "sheet_names": wb.sheetnames}
     except UploadError:
@@ -255,6 +267,9 @@ def _read_table(file_bytes: bytes, file_type: str,
             "The file is not a valid Excel spreadsheet or is damaged.",
             415,
         )
+    finally:
+        if wb is not None:
+            wb.close()
 
 
 def compute_sha256(file_bytes: bytes) -> str:
