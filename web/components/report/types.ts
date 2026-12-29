@@ -172,7 +172,7 @@ export const STATE: Record<VerdictState, { word: string; glyph: string }> = {
   pass: { word: "PASS", glyph: "\u2713" },
 };
 
-export const DISPLAY_GROUPS: Record<string, string> = {
+const DISPLAY_GROUPS: Record<string, string> = {
   female: "women",
   male: "men",
   group_a: "group a",

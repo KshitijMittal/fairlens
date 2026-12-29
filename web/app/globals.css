@@ -4045,7 +4045,7 @@ details[open] .check__code::after {
   }
 }
 
-/* --- Repairs (UI_UX 6.16, F6) ----------------------------------------- */
+/* --- Repairs (UI_UX 6.16) --------------------------------------------- */
 
 .repairs__controls {
   display: grid;
@@ -4128,7 +4128,7 @@ details[open] .check__code::after {
 }
 
 
-/* --- Utility pages, history and account (M5) -------------------------- */
+/* --- Utility pages, history and account ------------------------------- */
 
 .page {
   padding-top: 48px;
@@ -4173,7 +4173,7 @@ details[open] .check__code::after {
   margin-top: 16px;
 }
 
-/* --- Report actions and share panel (M5) ------------------------------ */
+/* --- Report actions and share panel ----------------------------------- */
 
 .report-actions {
   margin-top: 36px;
@@ -4281,7 +4281,7 @@ details[open] .check__code::after {
   color: var(--ink-muted);
 }
 
-/* --- History (M5) ----------------------------------------------------- */
+/* --- History ---------------------------------------------------------- */
 
 .history-list {
   display: grid;
@@ -4379,7 +4379,7 @@ details[open] .check__code::after {
   margin-top: 24px;
 }
 
-/* --- Account (M5) ----------------------------------------------------- */
+/* --- Account ---------------------------------------------------------- */
 
 .account__section {
   margin-top: 40px;
@@ -4442,7 +4442,7 @@ details[open] .check__code::after {
   margin-top: 0;
 }
 
-/* --- Chat (M6) -------------------------------------------------------- */
+/* --- Chat ------------------------------------------------------------- */
 
 .chat {
   margin-top: 36px;
@@ -4490,7 +4490,7 @@ details[open] .check__code::after {
   min-width: 0;
 }
 
-/* --- Print additions (M5) --------------------------------------------- */
+/* --- Print additions -------------------------------------------------- */
 
 @media print {
   .report-actions,
@@ -4523,7 +4523,7 @@ details[open] .check__code::after {
   }
 }
 
-/* --- Interactive layer (v6) -------------------------------------------- */
+/* --- Interactive layer ------------------------------------------------- */
 
 .scroll-progress {
   position: fixed;
@@ -4882,7 +4882,7 @@ details[open] .check__code::after {
     padding-bottom: clamp(56px, 7vw, 88px);
   }
 }
-/* --- Interior pages (v7) ----------------------------------------------- */
+/* --- Interior pages ---------------------------------------------------- */
 
 /* Back/forward restores the page at once: no entered fade or smooth scroll. */
 html[data-nav="pop"] {

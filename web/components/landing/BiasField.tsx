@@ -179,8 +179,7 @@ export default function BiasField() {
         draw(0, 1);
         return;
       }
-      // Do not cancel the live frame when an observer re-reports visibility:
-      // that left `running` true with no frame scheduled until a scroll reset it.
+      // Observer callbacks can fire while a frame is already scheduled.
       if (!visible || running) return;
       running = true;
       last = performance.now();

@@ -31,8 +31,6 @@ interface Comparison {
   note: string;
 }
 
-const MODEL_CHECKS = ["C2", "C3", "C4"];
-
 function changed(row: RepairRow): string {
   if (row.strategy === "reweigh") return "+ instance_weight, no rows change";
   if (row.strategy === "resample") {

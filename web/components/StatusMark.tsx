@@ -1,5 +1,4 @@
-// A tick or a cross that draws itself once (UI_UX 8). The stroke is revealed by
-// animating dash-offset, so the mark reads as written rather than popped in.
+// Stroke draws in via dash-offset (UI_UX 8).
 export default function StatusMark({ state, size = 40 }: { state: "ok" | "error"; size?: number }) {
   return (
     <svg

@@ -1,7 +1,7 @@
 // API failures use RFC 9457 problem objects at the top level (`detail` is a
-// sentence). Older mocks and FastAPI validation errors may still carry a
-// string, a list, or a nested `detail` object, so every caller goes through
-// here and never renders "[object Object]".
+// sentence). FastAPI validation errors and non-JSON responses can carry a
+// string, list, or nested `detail`, so every caller goes through here and
+// never renders "[object Object]".
 export function apiError(
   body: unknown,
   status: number,

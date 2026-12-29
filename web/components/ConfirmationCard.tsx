@@ -70,8 +70,6 @@ function defaultPositive(values: ColumnValue[] | undefined): string {
   return pool.reduce((best, item) => (item.n > best.n ? item : best)).value;
 }
 
-// The mapping panel is always editable; the old read/edit toggle added a mode
-// for no reason (UI_UX 6.4).
 export default function ConfirmationCard({
   filename,
   card,
