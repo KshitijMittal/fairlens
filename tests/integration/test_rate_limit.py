@@ -99,7 +99,7 @@ def test_login_fail_bucket_caps_at_ten_per_hour():
             res = client.post("/v1/auth/login",
                               json={"email": email, "password": "Wrong-password-1"},
                               headers=headers)
-            assert res.status_code == 404
+            assert res.status_code == 401
         blocked = client.post("/v1/auth/login",
                               json={"email": email, "password": "Wrong-password-1"},
                               headers=headers)

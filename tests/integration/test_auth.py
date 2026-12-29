@@ -49,18 +49,14 @@ def test_duplicate_signup_is_409(client):
     assert res.status_code == 409
 
 
-def test_login_names_the_reason(client):
-    """v3.3: a missing account and a wrong password are different answers, so a
-    visitor knows whether to sign up. The reset endpoint still stays uniform."""
+def test_login_failure_does_not_reveal_whether_the_account_exists(client):
     me = _signup(client)
     missing = client.post("/v1/auth/login",
                           json={"email": "nobody@example.com", "password": "wrong-password-1"})
     wrong = client.post("/v1/auth/login",
                         json={"email": me["email"], "password": "wrong-password-1"})
-    assert missing.status_code == 404
-    assert "No account" in missing.json()["detail"]
-    assert wrong.status_code == 401
-    assert "Incorrect password" in wrong.json()["detail"]
+    assert missing.status_code == wrong.status_code == 401
+    assert missing.json()["detail"] == wrong.json()["detail"] == "Incorrect email or password."
 
 
 def test_logout_clears_the_session(client):

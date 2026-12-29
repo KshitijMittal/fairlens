@@ -8,8 +8,10 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
 import httpx
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response
+from fastapi import (APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query,
+                     Request, Response)
 from fastapi.responses import RedirectResponse
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, EmailStr, Field
 
 from app.auth.security import (
@@ -58,7 +60,7 @@ class SignupRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(max_length=128)
 
 
 class MeResponse(BaseModel):
@@ -105,11 +107,9 @@ def signup(request: Request, response: Response, data: SignupRequest) -> MeRespo
     try:
         user = repo.create_user(data.email.lower(), hash_password(data.password), None,
                                 data.display_name)
-    except Exception as exc:
-        if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
-            raise HTTPException(status_code=409,
-                                detail="An account with this email already exists.")
-        raise
+    except UniqueViolation:
+        raise HTTPException(status_code=409,
+                            detail="An account with this email already exists.")
     return _login(request, response, repo, user)
 
 
@@ -124,16 +124,14 @@ def login(request: Request, response: Response, data: LoginRequest) -> MeRespons
         return HTTPException(status_code=status, detail=detail)
 
     user = repo.get_user_by_email(data.email.lower())
-    if user is None:
-        # Same work as a real check, so a missing address and a wrong password
-        # take the same time. The message names the reason (v3.3): signup already
-        # tells a visitor an address is taken, so hiding it here bought nothing.
+    password_hash = user["password_hash"] if user else None
+    if not password_hash:
+        # Same work as a real check, so unknown accounts and Google-only accounts
+        # take the same time and receive the same answer.
         verify_password(data.password, dummy_hash())
-        raise failed(404, "No account uses this email. Create one first.")
-    if not user["password_hash"]:
-        raise failed(409, "This account signs in with Google. Use Continue with Google.")
-    if not verify_password(data.password, user["password_hash"]):
-        raise failed(401, "Incorrect password for this email.")
+        raise failed(401, "Incorrect email or password.")
+    if not verify_password(data.password, password_hash):
+        raise failed(401, "Incorrect email or password.")
     return _login(request, response, repo, user)
 
 
@@ -161,7 +159,8 @@ def providers() -> dict:
 
 
 @router.post("/reset/request", status_code=202)
-def reset_request(request: Request, data: ResetRequest) -> dict:
+def reset_request(request: Request, data: ResetRequest,
+                  background_tasks: BackgroundTasks) -> dict:
     """Always the same 202 and body, whether or not the address exists (F8-AC3)."""
     repo: Repository = request.app.state.repo
     _hit_rate_limit(repo, "reset_email", data.email, rate_limit.RESET_EMAIL_LIMIT)
@@ -172,10 +171,7 @@ def reset_request(request: Request, data: ResetRequest) -> dict:
         repo.create_auth_token(hash_token(token), user["id"], "password_reset",
                                datetime.now(timezone.utc) + timedelta(minutes=30))
         if settings.BREVO_API_KEY and settings.BREVO_SENDER:
-            try:
-                _send_reset_email(user["email"], token)
-            except Exception as exc:
-                logger.warning("Reset email failed: %s: %s", type(exc).__name__, exc)
+            background_tasks.add_task(_send_reset_email_safely, user["email"], token)
 
     return {"message": "If an account with that email exists, a reset link has been sent."}
 
@@ -193,6 +189,13 @@ def reset_confirm(request: Request, data: ResetConfirmRequest) -> dict:
     repo.set_password(token_row["user_id"], hash_password(data.password))
     repo.delete_all_sessions_for_user(token_row["user_id"])
     return {"message": "Password has been reset. You can now sign in."}
+
+
+def _send_reset_email_safely(email: str, token: str) -> None:
+    try:
+        _send_reset_email(email, token)
+    except Exception as exc:
+        logger.warning("Reset email failed: %s: %s", type(exc).__name__, exc)
 
 
 def _send_reset_email(email: str, token: str) -> None:
@@ -288,10 +291,12 @@ def google_callback(
 
     google_sub, email = info["sub"], info["email"].lower()
     repo: Repository = request.app.state.repo
-    user = repo.get_user_by_google_sub(google_sub) or repo.get_user_by_email(email)
-    if user and not user["google_sub"]:
-        user = repo.link_google_sub(user["id"], google_sub)
-    if not user:
+    user = repo.get_user_by_google_sub(google_sub)
+    if user is None and repo.get_user_by_email(email) is not None:
+        # Never auto-link an existing account by email alone: the owner must
+        # sign in with the method the account was created with.
+        return fail("google_account_exists")
+    if user is None:
         user = repo.create_user(email, None, google_sub, info.get("name"))
 
     repo.sweep_expired()

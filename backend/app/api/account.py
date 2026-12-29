@@ -1,4 +1,4 @@
-"""Account: profile, password change, deletion with one-query counts (F9, M5)."""
+"""Account: profile, password change, deletion with one-query counts (F9)."""
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -43,7 +43,7 @@ class ProfileUpdateRequest(BaseModel):
 
 
 class PasswordChangeRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(max_length=128)
     new_password: str = Field(max_length=128)
 
 

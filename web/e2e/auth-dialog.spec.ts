@@ -52,8 +52,7 @@ test("signed-in users are redirected away from reset pages", async ({ page }) =>
   await expect(page).toHaveURL(/\/account$/);
 });
 
-// v3.3: the reason is named, so a visitor knows whether to sign up or retry.
-test("sign-in names an unknown email", async ({ page }) => {
+test("sign-in failure does not reveal whether the email exists", async ({ page }) => {
   await page.goto("/");
   await page.locator(".appbar").getByRole("button", { name: "Analyse a file" }).click();
   const dialog = page.locator("dialog.auth-dialog");
@@ -62,5 +61,5 @@ test("sign-in names an unknown email", async ({ page }) => {
   await dialog.getByLabel("Password").fill("wrong-password-1");
   await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
 
-  await expect(dialog.getByText("No account uses this email")).toBeVisible();
+  await expect(dialog.getByText("Incorrect email or password.")).toBeVisible();
 });
