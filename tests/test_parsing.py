@@ -26,20 +26,17 @@ class TestReadCSV:
 
     def test_semicolon_latin1(self):
         """Semicolon-separated Latin-1 produces byte-identical frame to comma UTF-8 (F1-AC1)."""
-        # Same data: semicolon + Latin-1 (with non-ASCII char to force cp1252)
         csv_latin1 = "decision;gender;age\napproved;male;25\ndecided;female;30\n"
         raw_latin1 = csv_latin1.encode("cp1252")
 
-        # Equivalent comma + UTF-8
         csv_utf8 = "decision,gender,age\napproved,male,25\ndecided,female,30\n"
         raw_utf8 = csv_utf8.encode("utf-8")
 
         frame1, meta1 = read_csv(raw_latin1)
         frame2, meta2 = read_csv(raw_utf8)
 
-        # Frames should be byte-identical after parsing
         pd.testing.assert_frame_equal(frame1, frame2)
-        # Both produce valid frames; encoding may be utf-8-sig if ASCII-compatible
+        # Encoding may report utf-8-sig for ASCII-compatible bytes.
         assert meta1["delimiter"] == ";"
         assert meta2["delimiter"] == ","
 
@@ -71,11 +68,10 @@ class TestReadCSV:
         raw = b"\x00\x01\x02\x03\xff\xfe\xfd"
         with pytest.raises(ParseError) as exc:
             read_csv(raw)
-        # Should be a human-readable sentence, not an exception repr
         msg = str(exc.value)
         assert "traceback" not in msg.lower()
         assert "exception" not in msg.lower()
-        assert len(msg) < 200  # Reasonable sentence length
+        assert len(msg) < 200
 
     def test_fewer_than_two_columns_raises(self):
         """File with < 2 columns raises ParseError."""

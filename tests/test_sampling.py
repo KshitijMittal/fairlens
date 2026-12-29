@@ -66,7 +66,6 @@ class TestSampling:
         result1 = run(raw, "test.csv", confirmations)
         result2 = run(raw, "test.csv", confirmations)
 
-        # All numeric results should be identical
         assert result1["seed"] == result2["seed"]
         assert result1["verdict"] == result2["verdict"]
         assert result1["checks"] == result2["checks"]
@@ -94,10 +93,7 @@ class TestSampling:
         result1 = run(raw, "test.csv", confirmations1)
         result2 = run(raw, "test.csv", confirmations2)
 
-        # Sampling metadata should differ
         assert result1["sampling"]["seed"] != result2["sampling"]["seed"]
-        # At least some metrics should differ (probabilistically)
-        # We can't guarantee they differ, but the seeds differ
 
     def test_sampling_recorded_in_payload(self):
         """Sampling block is recorded in the payload (F1-AC7)."""
@@ -157,10 +153,8 @@ class TestSampling:
         result1 = run(raw, "test.csv", confirmations)
         result2 = run(raw, "test.csv", confirmations)
 
-        # The seed used for sampling should be recorded
         assert result1["sampling"]["seed"] == result2["sampling"]["seed"] == 777
 
-        # The full result should be byte-identical
         import json
         # Volatile fields are not part of the deterministic contract.
         for result in (result1, result2):

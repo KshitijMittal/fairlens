@@ -109,31 +109,24 @@ class TestDetection:
         detection = detect(frame)
         card = build_confirmation_card(frame, detection)
 
-        # Required top-level keys
         assert "outcome" in card
         assert "groups" in card
         assert "age_banding" in card
         assert "factor_columns" in card
         assert "warnings" in card
 
-        # Outcome subkeys
         assert "column" in card["outcome"]
         assert "positive_value" in card["outcome"]
         assert "positive_count" in card["outcome"]
         assert "total_rows" in card["outcome"]
 
-        # Groups subkeys
         assert "column" in card["groups"]
         assert "values" in card["groups"]
         assert isinstance(card["groups"]["values"], list)
         assert len(card["groups"]["values"]) >= 2
 
-        # Age banding
         assert "available" in card["age_banding"]
         assert "bands" in card["age_banding"]
 
-        # Factor columns is a list
         assert isinstance(card["factor_columns"], list)
-
-        # Warnings is a list
         assert isinstance(card["warnings"], list)
