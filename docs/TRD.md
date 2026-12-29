@@ -1,4 +1,4 @@
-# FairLens v2 — Technical Requirements Document
+# FairLens — Technical Requirements Document
 
 | | |
 |---|---|
@@ -6,8 +6,7 @@
 | **Status** | Implemented. All 10 decisions closed. |
 | **Date** | 26 October 2026 |
 | **Baseline** | `docs/PRD.md` v2.3 — every decision here exists to satisfy a feature or acceptance criterion there |
-| **Supersedes** | The v1 Streamlit application and its `modules/` package |
-| **Next document** | `docs/IMPLEMENTATION_PLAN.md` (written; a change here requires a matching change there) |
+| **Related** | `docs/IMPLEMENTATION.md` contains the code map, test map and measured deployment results |
 
 ---
 
@@ -16,8 +15,8 @@
 - **Sections 1–3** are the shape of the system: what runs where, and the order in which one click turns into a verdict.
 - **Sections 4–10** are the buildable core: data access, auth, the analysis pipeline, the streaming contract, the HTTP API, the frontend, and shared state.
 - **Sections 11–14** are how it is kept safe, deployed and tested.
-- **Section 15** is the risk register, and it is the section to read on day one of the build, because four of its items are cheap to check now and expensive to discover in week three.
-- Every decision has an identifier (`T1`–`T10`) so the PRD's traceability table can point at it. Defaults I chose without asking are marked **[default]** and can be overridden by saying so.
+- **Section 15** records operational risks and how each was verified or mitigated; measured outcomes live in `docs/IMPLEMENTATION.md` §3.
+- Every decision has an identifier (`T1`–`T10`) so the PRD's traceability table can point at it. Decisions chosen without a hard product constraint are marked **[default]**.
 - **No SQL DDL and no screen descriptions appear here.** Table shapes live in `docs/BACKEND_SCHEMA.md`; screens live in `docs/APP_FLOW.md` and `docs/UI_UX.md`.
 
 ---
@@ -107,7 +106,7 @@ Cost of that choice, stated plainly:
 - For files over 10 MB the confirmation screen says so in one line: *"This 34 MB file will be sent again when you run the analysis."*
 - No server memory, no TTL, no orphan cleanup, no state to lose when the Space sleeps.
 
-> **shortcut:** the file is re-uploaded per analysis and per repair download, so a slow link pays it repeatedly. Upgrade to a short-lived in-memory upload cache only if upload latency becomes the top complaint — it would weaken the "duration of the request" promise in PRD §10.
+> **Trade-off:** the file is re-uploaded per analysis and per repair download, so a slow link pays it repeatedly. Caching uploads would weaken the "duration of the request" promise in PRD §10, so it is accepted.
 
 ---
 
@@ -244,7 +243,7 @@ The model card stores `engine_version` (a constant bumped whenever the maths cha
 | Preprocessing | One-hot for categoricals (`handle_unknown="ignore"`), standard scaling for numerics | Deterministic, no leakage; fitted inside each fold |
 | Sensitive column | **Kept as a feature** | The question is what this data teaches a model, not what a model learns with demographics removed (PRD F3) |
 | Validation | `StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)` | Every reported model metric comes from a row the model never saw (F3-AC2) |
-| Reported accuracy | Out-of-fold only | v1's in-sample accuracy was the single most misleading number it produced |
+| Reported accuracy | Out-of-fold only | In-sample accuracy is the single most misleading number a fairness report could show |
 
 ### 6.4 Metrics and intervals
 
@@ -262,7 +261,7 @@ Bootstrap and SHAP both run only when the row counts make them meaningful; a che
 
 ### 6.5 Memory and concurrency
 
-Ceiling to be proven at gate G9: the largest accepted file, 50,000 rows × 60 columns, mixed types.
+Measured on the free host for the largest accepted file shape, 50,000 rows × 60 columns with mixed types: 5.4 s cold and 5.56 s warm, inside the 20 s warm target and 55 s budget.
 
 | Step | Approximate peak |
 |---|---|
@@ -339,13 +338,10 @@ Client obligation: if the stream ends without a terminal frame, treat it as `int
 
 ### 7.4 The proxy question, settled by measurement
 
-Vercel's rewrite proxies the request to the Space. Whether it forwards a chunked response without buffering it until completion determines whether the progress list is real or theatre.
+Vercel's rewrite proxies the request to the Space. The deployed rewrite streams NDJSON unbuffered: a 20,000-row analysis delivered six stage frames plus the result, spread over 3.0 s.
 
-- **Day-one gate (Gate G1 in §15):** deploy a throwaway endpoint that emits three frames 500 ms apart and `curl -N` it through the rewritten path. Watch whether frames arrive spaced or all at once.
-- **If buffered:** production streams NDJSON through the rewrite, measured unbuffered. `STREAMING_ENABLED=0` exists as an emergency server switch only; the client consumes NDJSON. **The verdict is unaffected** - only the progress display would be lost.
+- `STREAMING_ENABLED=0` exists as an emergency server switch only; the client consumes NDJSON. **The verdict is unaffected** if streaming is disabled - only the progress display is lost.
 - **Rejected fallback:** calling the Space directly from the browser. It would need `SameSite=None` cookies, which Safari and Firefox block by default; hiring a whole auth complication to keep a progress bar is a bad trade.
-
-One flag, one code path, decided by a human on day one rather than discovered by a user.
 
 ---
 
@@ -443,7 +439,7 @@ Every error body is a top-level problem object with `type`, `title`, `status`, `
 
 A full cross-origin design would require `SameSite=None` — which those browsers block by default — making login silently fail for a subset of users. That is the single strongest argument for the proxy.
 
-**One open question against this decision:** how large a request body the proxy will carry. Vercel documents a 4.5 MB limit for Functions; a rewrite should be handled by the edge proxy instead, but the PRD asks for 50 MB uploads. Gate G3 in §15 measures it on day one, and the fallback is direct-to-Space uploads authenticated by a one-time ticket rather than a cookie — which keeps the third-party cookie problem out even in the fallback.
+**Request-body size was measured, not assumed:** Vercel documents a 4.5 MB limit for Functions, but the rewrite is handled by the edge proxy. A 62,914,560-byte body reached the Space through the rewrite as the same byte count, so the 50 MB upload cap is carried without a direct-to-Space ticket fallback.
 
 ### 9.2 Routes
 
@@ -575,7 +571,7 @@ CREATE TABLE llm_cache (
 
 `style-src 'unsafe-inline'` is required because React and Motion write inline styles. Stated rather than hidden; the alternative is a nonce pipeline for no measurable gain on this app.
 
-**`script-src 'self'` needs no exception for the theme.** The theme preference is stored in a cookie and resolved while the page is rendered (`data-theme` on `<html>`, or a `prefers-color-scheme` media query when the preference is "system"), so there is no inline pre-paint script. If a future change introduces one to avoid a flash, it must be hashed or nonced rather than loosening `script-src` — recorded here so that shortcut is not taken by accident.
+**`script-src 'self'` needs no exception for the theme.** The theme preference is stored in a cookie and resolved while the page is rendered (`data-theme` on `<html>`, or a `prefers-color-scheme` media query when the preference is "system"), so there is no inline pre-paint script. Any inline script added later must be hashed or nonced rather than loosening `script-src`.
 
 ### 11.2 Upload guard order
 
@@ -625,7 +621,7 @@ uvicorn.run(gr.mount_gradio_app(app, gradio_page, path="/gradio", ssr_mode=False
 - `requirements.txt` is pinned in `backend/space/`. An unpinned ML stack is a cold-start and reproducibility hazard.
 - One process, one uvicorn worker on port `7860`, which is what Spaces expects. That keeps memory predictable and makes the analysis semaphore the real global limit.
 - **Free-tier consequence:** a Space built from a free account is a **public repository**. The code is visible; secrets are not. For a portfolio project this is acceptable and said out loud.
-- The host's CPU share is small. G9 measures it before any feature is built; the fallbacks are in §15.
+- The host's CPU share is small. A synthetic 50,000 × 60 benchmark measured 5.4 s cold and 5.56 s warm on the deployed Space, inside the 20 s warm target and 55 s budget.
 
 Local development still uses the image below, in `docker-compose.yml`:
 
@@ -677,25 +673,9 @@ There is no separate staging tier: on a free plan, a staging environment would b
 | **Accessibility** | No critical axe violations on the four verdict states and the login page | `@axe-core/playwright` |
 | **Log hygiene** | No email, token or row value reaches the log | pytest, grepping captured output |
 
-### 13.2 Build order — skeleton first
+### 13.2 Verification
 
-The pipeline was built in milestones; each ended with something that runs. All milestones are complete.
-
-| # | Milestone | Exit check |
-|---|---|---|
-| **M0** | Walking skeleton: Space boots, `/v1/health` answers, Next page renders, **one bundled sample analysed end to end**, one golden test. No database: the result lives in the response and an in-process cache | The demo exists and is deployed |
-| **M1** | Database: migrations, accounts/sessions/analyses tables, golden tests in CI against a Postgres container | `docker compose up` gives a working stack, and the ten-zero deletion test passes |
-| **M2** | Auth plus upload: signup, login, Google, logout, sessions, the `/v1/me` guard; file guards, the confirmation card, the six-stage log | An anonymous upload returns 401, a signed-in one succeeds |
-| **M3** | The full verdict UI: five checks, four states, chart, technical view | Summary numbers all traceable to the payload |
-| **M4** | Repairs: three strategies, comparison table, CSV downloads | Same hash on a re-run |
-| **M5** | Report, share links, print, history, account | A revoked token 404s immediately |
-| **M6** | Narrative and chat with template fallback | Zero LLM calls on re-open |
-| **M7** | Pipeline completion: contract tests, image tests, axe, previews | Every layer in §13.1 is green; G1–G4 and G9 have recorded outcomes |
-| **M8** | Hardening: rate limits, privacy page, keep-alive, startup secrets, sweeps | Rate limits hold under a concurrent probe and the keep-alive has stayed green for 24 hours |
-
-Every milestone shipped its own tests in the same change; M7 verified rather than wrote. The per-milestone file lists, exit commands and cut-line items are in `docs/IMPLEMENTATION_PLAN.md` §4.
-
-The reason for this order, stated once: four days of CI configuration on an app that does not run yet is how a project stalls — and Gate G1 (does Vercel pass the stream through?) is measured on day one, before a progress design is built on top of it.
+The current suite covers every layer in §13.1. The per-suite file map, contract checks and browser coverage are listed in `docs/IMPLEMENTATION.md` §4; the deployment assumptions measured on the live stack are in §3 of that document.
 
 ### 13.3 CI
 
@@ -723,23 +703,21 @@ cd web && npm run dev          # web on http://localhost:3000
 
 ---
 
-## 15. Risks and verification gates
+## 15. Risks and operational notes
 
-Five of these are cheap now and expensive later. Each has a check and a written fallback.
+Measured outcomes are recorded in `docs/IMPLEMENTATION.md` §3.
 
-| # | Risk | Gate | Fallback |
-|---|---|---|---|
-| **G1** | Vercel's rewrite buffers the streamed response, so progress frames arrive all at once at the end | **Day 1** — `curl -N` the three-frame probe through the deployed rewrite | Measured unbuffered on 2026-11-15; production streams NDJSON. If it regresses, `STREAMING_ENABLED=0` is an emergency server switch |
-| **G2** | Spaces reach only ports 80, 443 and 8080, so password reset cannot send over SMTP | **Day 1** — one real send through Brevo's HTTPS API from the running Space | None needed: Brevo is the design. If the sender address is rejected, verify it in Brevo; the app still starts and logs the failure (F8-AC6) |
-| **G3** | **The most likely thing to break the PRD's 50 MB cap.** Vercel documents a 4.5 MB request-body limit for *Functions*. A rewrite to an external host is routed by the edge proxy rather than by a function, so it should not inherit that limit - but this must be measured, not assumed | **Day 1** — post a 60 MB file through the rewrite and check bytes received at the Space | If the proxy refuses bodies over 4.5 MB: uploads go **direct to the Space** with a one-time ticket (`POST /v1/uploads/ticket` returns a nonce bound to the session, the browser then posts the file to the Space with the nonce in a header instead of a cookie - which sidesteps third-party cookie blocking). Non-streaming routes stay proxied. Real work, not a config change, which is why the gate is day one and not M4 |
-| **G4** | SHAP or fairlearn fails to install or import on the Space's Python | **Day 1** — the Space build, then `/v1/health` reports both versions | Pin Python 3.11 in the Space; if SHAP still fails, influence degrades (F3-AC5) and the verdict is unaffected |
-| **G5** | Neon free tier's 0.5 GB is exceeded | ongoing | Aggregates only: one analysis is roughly 20–40 KB of JSON, so ~15,000 analyses. Not a near-term risk |
-| **G6** | The GitHub keep-alive cron is disabled after 60 days of repository inactivity | ongoing | Accept one 30–60 s cold start, or move the ping to another free scheduler |
-| **G7** | Google's consent screen cannot be published to In Production without verification, leaving the 100-user cap and the warning screen | **M2** | Basic scopes normally avoid verification; if not, the cap is irrelevant at portfolio scale and the warning is a demo blemish |
-| **G8** | Brevo's free plan changes, or the verified sender lapses | Reset mail stops; new accounts unaffected | Verify the sender once; the app starts and logs the failure (PRD R1) |
-| **G9** | The heaviest pipeline operations exceed the 20-second warm target or the 55-second budget on the free host, because install success is not speed | **Day 1** — a synthetic 50,000 × 60 benchmark on the deployed Space: parse, 5-fold logistic regression, 1,000 bootstrap resamples, SHAP on 500 rows. Cold and warm recorded | Reduce the SHAP sample to 200 rows. If still over, the sampling offer becomes mandatory at 25,000 rows — a PRD change, recorded rather than silently applied |
-
-Each gate is a checklist item in the implementation plan, not a footnote here.
+| Risk | Status | Response |
+|---|---|---|
+| Vercel's rewrite buffers the streamed response | Verified unbuffered on the deployed rewrite | `STREAMING_ENABLED=0` is an emergency server switch; the verdict is unaffected if streaming is disabled |
+| Spaces reach only ports 80, 443 and 8080, so SMTP cannot work | Brevo HTTPS API verified | Brevo is the reset transport; production boot requires its credentials (F8-AC6) |
+| Vercel's 4.5 MB limit for Functions might reject 50 MB uploads | Verified: a 62,914,560-byte body reaches the Space through the rewrite | No fallback in use; direct-to-Space uploads with a one-time ticket remain the fallback if the proxy policy changes |
+| SHAP or fairlearn fails to import on the Space's Python | Verified: `/v1/health` reports both versions | Dependencies stay pinned; influence degrades non-fatally if unavailable (F3-AC5) |
+| Neon free tier's 0.5 GB is exceeded | Low near-term risk | Aggregates only: one analysis is roughly 20–40 KB of JSON, so ~15,000 analyses |
+| The GitHub keep-alive cron is disabled after 60 days of inactivity | Known hosting limit | Accept one 30–60 s cold start, or move the ping to another scheduler |
+| Google's consent screen requires verification | Basic scopes normally avoid verification | At portfolio scale the 100-user cap and warning screen are acceptable blemishes |
+| Brevo's free plan changes, or the verified sender lapses | Known vendor limit | Verify the sender once; the app starts and logs the failure on reset (PRD R1) |
+| The heaviest pipeline operations exceed the budget on the free host | Verified: synthetic 50,000 × 60 benchmark measured 5.4 s cold and 5.56 s warm | Reduce the SHAP sample to 200 rows if the host slows; changing the sampling threshold would be a PRD change |
 
 ---
 
@@ -787,4 +765,4 @@ Each gate is a checklist item in the implementation plan, not a footnote here.
 
 ---
 
-*End of TRD v2.4.*
+*End of Technical Requirements Document.*

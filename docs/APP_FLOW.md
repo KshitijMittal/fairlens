@@ -1,12 +1,12 @@
-# FairLens v2 — App Flow
+# FairLens — App Flow
 
 | | |
 |---|---|
-| **Version** | 2.3 (30 Oct: baseline TRD v2.4 — Gradio Space, Brevo reset) |
+| **Version** | 2.3 (baseline TRD v2.4 — Gradio Space, Brevo reset) |
 | **Status** | Implemented. All 11 decisions closed. |
 | **Date** | 27 October 2026 |
 | **Baseline** | `docs/PRD.md` v2.3 and `docs/TRD.md` v2.4 |
-| **Next document** | `docs/IMPLEMENTATION_PLAN.md` (written; a change here requires a matching change there) |
+| **Related** | `docs/IMPLEMENTATION.md` maps routes and features to their tests |
 
 ---
 
@@ -379,7 +379,7 @@ The log is an appended list, not a checklist. Upcoming stages are never pre-reve
 | Content rule | **No numbers and no findings.** Seven frames total: six stages and one result. A figure in the log is a defect — it either spoils the verdict or puts a number where no later screen will show it |
 | Idle protection | A server `ping` frame every 5 seconds keeps the connection observably alive; the client shows nothing for it |
 | Cancellation | Cancel aborts the request and returns to the confirmation card with everything intact |
-| Buffered proxy | If TRD Gate G1 finds the proxy buffers, frames arrive together at the end and the log renders **all lines complete at once**. It must not replay them slowly to imitate liveness |
+| Buffered proxy | The deployed proxy streams frames as they arrive. If a deployment buffers them, the log renders **all lines complete at once** and does not replay them slowly to imitate liveness |
 
 ### 6.2 Failures (A4)
 
@@ -433,10 +433,10 @@ The share page offers the same button, so a forwarded report can be forwarded on
 | Not here | Where |
 |---|---|
 | Colours, type, spacing, iconography | `docs/UI_UX.md` |
-| The actual words of the verdict headline and the amplification sentence | `docs/UI_UX.md` §7.1 and §7.3 (PRD R6, resolved) |
+| The actual words of the verdict headline and the amplification sentence | `docs/UI_UX.md` §7.1 and §7.3 |
 | Chart marks, the interval whisker, tooltips | `docs/UI_UX.md` |
 | Table columns and API field names | `docs/BACKEND_SCHEMA.md` |
-| Order of construction, file by file | `docs/IMPLEMENTATION_PLAN.md` |
+| Code map, invariants and test map | `docs/IMPLEMENTATION.md` |
 | Mobile application | Out of scope (PRD §4). The web app is responsive, which is a layout concern |
 
 ---
@@ -447,7 +447,7 @@ The share page offers the same button, so a forwarded report can be forwarded on
 |---|---|
 | A1 nav model | F2-AC6, F3, TRD T4 |
 | A2 sign-in wall | F8-AC5, Q10 half wall, TRD T7 |
-| A3 run log | TRD T4 and Gate G1, PRD F4 |
+| A3 run log | TRD T4, PRD F4 |
 | A4 error landing | F1-AC6, F12, TRD §7.3 in-band errors |
 | A5 verdict layouts | F4-AC1, F4-AC3, §8.5 precedence |
 | A6 repair flow | F6, F6-AC2, F6-AC7, §10 no retention |
@@ -461,4 +461,4 @@ The share page offers the same button, so a forwarded report can be forwarded on
 
 ---
 
-*End of App Flow v2.3.*
+*End of App Flow.*

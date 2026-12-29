@@ -251,7 +251,7 @@ fairlens/
 | [`docs/APP_FLOW.md`](docs/APP_FLOW.md) | Routes, states, and transitions |
 | [`docs/UI_UX.md`](docs/UI_UX.md) | Visual system, copy, components, accessibility, performance |
 | [`docs/BACKEND_SCHEMA.md`](docs/BACKEND_SCHEMA.md) | Entities, invariants, migrations, queries, payload contract |
-| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | Milestones, test map, risks, definition of done |
+| [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | Code map, invariants, verified deployment results, test map, known limits |
 | [`samples/README.md`](samples/README.md) | Bundled samples, sources, licences, perturbations |
 
 ## License

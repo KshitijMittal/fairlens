@@ -1,4 +1,4 @@
-# Bundled samples (F11)
+# Bundled samples
 
 The three datasets the landing page runs in one click, also used verbatim as
 backend test fixtures. Each CSV starts with `#` comment lines (source,

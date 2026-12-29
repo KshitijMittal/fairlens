@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Version** | 3.5 |
-| **Status** | **Built.** §13.4 lists the few places the code is simpler than this spec |
+| **Status** | **Built.** §13.1 lists the few places the code is simpler than this spec |
 | **Baseline** | `docs/PRD.md` v2.3, `docs/TRD.md` v2.4, `docs/APP_FLOW.md` v2.3, `docs/BACKEND_SCHEMA.md` v2.3 |
 | **Relationship to the code** | Copy in §7 is server-authored and must match `backend/app/core/report_text.py`. Everything else is frontend-only |
 
@@ -14,25 +14,23 @@
 - **§1–§2** say what the interface is for and what it looks like in one sentence. Read these before changing anything.
 - **§3–§5** are the system: type, colour, space, and the information architecture of every screen.
 - **§6** is component-by-component anatomy. **§7** is the copy, and it is not editable by the person implementing it.
-- **§8–§11** are constraints: motion, print, accessibility, performance. **§12–§13** are risks and the migration plan.
+- **§8–§11** are constraints: motion, print, accessibility, performance. **§12–§13** are risks and as-built notes.
 
-Where this document and the running code disagree, the code is what users see; the delta is listed in §13.4. Do not quote a target as shipped.
+Where this document and the running code disagree, the code is what users see; the delta is listed in §13.1.
 
 ---
 
 ## 1. Principles
 
-### 1.1 What was wrong with v2.2
+### 1.1 Design principles
 
-Named, so the next version does not repeat it:
+1. **Type carries the tool, not a magazine voice.** One sans family and one mono family; hierarchy comes from size, weight and colour.
+2. **Density is deliberate.** Every section earns its space; empty space is structure, not filler.
+3. **It looks like software.** Product surfaces, quiet chrome and a clear action hierarchy.
+4. **The verdict is in one glance.** Headline, state and key figures lead; detail follows.
+5. **The report scans.** Short sentences and fixed rows keep figures easy to trace.
 
-1. **Type carried the personality, and the personality was wrong.** A 56 px single-weight serif read as a magazine, not a tool.
-2. **Sparse pages read as unfinished.** 96 px gaps and two content blocks left the landing looking like a placeholder.
-3. **It did not look like software.** Documents instead of product surfaces; no chrome, no density, no clear action hierarchy.
-4. **Hierarchy was flat.** Headline, samples and upload had similar weight; the eye had nowhere to land.
-5. **The report was prose-heavy.** Long sentences between figures made the verdict hard to scan.
-
-### 1.2 The five rules for v3.0
+### 1.2 The five rules for the interface
 
 | Rule | Consequence |
 |---|---|
@@ -63,21 +61,21 @@ Short, plain, active. A sentence states a fact or an action. Numbers beat adject
 
 **A neutral, tightly-set data tool: white and zinc surfaces, hairline borders, one blue accent, all-sans type, numbers in tabular figures, and a single clear action per screen.**
 
-### 2.3 What changed from v2.2
+### 2.3 Core visual choices
 
-| Area | v2.2 | v3.0 |
-|---|---|---|
-| Display type | Instrument Serif, one weight | Geist Sans 600; serif deleted |
-| Base type | IBM Plex Sans 17/27 | Geist Sans 15/24 |
-| Data type | none | Geist Mono 13/20 for IDs, thresholds, engine facts |
-| Page ground | warm paper `#faf9f6` | neutral `#fafafa` |
-| Accent | petrol `#123b4f` | blue `#2563eb` (links, focus, selection) |
-| Surfaces | flat panels, 2 px radius | panels and cards, 8 px radius, 1 px border, no shadow |
-| Section rhythm | 96 px | 64 px |
-| Landing | hero + two sections | app bar + hero with the dropzone + samples + footer |
-| Report order | verdict → groups → checks → method | verdict + KPI → checks → groups → meaning → repairs → method, with a sticky aside |
-| Contents strip | designed, never built | built as the report aside |
-| Verdict rows | editorial rows, no chips | check rows with state chips and figures in a fixed grid |
+| Area | Choice |
+|---|---|
+| Display type | Geist Sans 600 |
+| Base type | Geist Sans 15/24 |
+| Data type | Geist Mono 13/20 for IDs, thresholds, engine facts |
+| Page ground | neutral `#fafafa` |
+| Accent | blue `#2563eb` (links, focus, selection) |
+| Surfaces | panels and cards, 8 px radius, 1 px border, no shadow |
+| Section rhythm | 64 px |
+| Landing | app bar + hero with the dropzone + samples + footer |
+| Report order | verdict + KPI → checks → groups → meaning → repairs → method, with a sticky aside |
+| Contents strip | report aside |
+| Verdict rows | check rows with state chips and figures in a fixed grid |
 
 ---
 
@@ -587,7 +585,7 @@ Each check has two forms: one for **Fail or Warn**, one for **Pass**. C3 is hand
 
 Each sentence is followed, in `small`, by the figure, its interval and the threshold — never replaced by them.
 
-### 7.3 The amplification sentence (R6 — resolved)
+### 7.3 The amplification sentence
 
 Three forms, one shape. The direction is the only thing that changes.
 
@@ -792,34 +790,9 @@ Print is light, static and complete (see §9). No animation survives print.
 
 ---
 
-## 13. Migration
+## 13. As-built notes
 
-### 13.1 Steps
-
-| Step | Work | Exit |
-|---|---|---|
-| **R1** | Tokens, type, radii, app bar. Removed Instrument Serif and the serif classes | Every screen renders in Geist; contrast and theme specs pass with updated token names |
-| **R2** | Landing rebuilt: hero, sample cards, footer; the dropzone is the hero | Landing matches §5.2; signed-out and signed-in states both live |
-| **R3** | Report restructured: KPI strip, checks before chart, aside, section numbers | §5.3 order; traceability spec still green; print opens the method |
-| **R4** | Confirmation mapping panel, run-log stepper, auth restyle, doc/test sync, screenshots | All Playwright specs updated and green; `tsc` and `npm run build` clean; 1280/375 light/dark shots |
-
-### 13.2 What was removed
-
-- `web/fonts/instrument-serif-*.woff2` and its `localFont` block.
-- `.lede`, `.serif`, `.display` serif rules; `.tile` grid; `.sample` flex rows; the old `.report h1` scale.
-- The editorial copy blocks that only repeated the checks in prose.
-- `ConfirmationCard`'s read/edit mode toggle.
-- `HeroPreview` and the `.preview*` rules; the `.auth-prompt` block and the `.upload` panel with its scroll-to button.
-
-### 13.3 Acceptance
-
-- A stranger can state the verdict within five seconds of the report loading.
-- The landing has no section that exists only to fill space; every block answers a question or performs an action.
-- No screen uses a font the app does not self-host.
-- Every figure on every screen can be traced to the payload (`traceability.spec.ts`).
-- Both themes, 375 px and 200% zoom are screenshot-checked.
-
-### 13.4 Deltas as built
+### 13.1 Deltas as built
 
 These are the places the code is deliberately simpler than the text above; none of them changes what the product says.
 
@@ -835,7 +808,7 @@ These are the places the code is deliberately simpler than the text above; none 
 | Sign-in surfaces | One `AuthForm` rendered by `/login`, `/signup` and the dialog | Three copies of the same form drifted apart; now they cannot |
 | Reset tick | Drawn SVG stroke, not an icon font or a GIF | Two paths, ~1 KB, and it inherits `currentColor` in both themes |
 
-### 13.5 Verified
+### 13.2 Verified
 
 | Check | Result |
 |---|---|
@@ -852,7 +825,7 @@ These are the places the code is deliberately simpler than the text above; none 
 
 | Decision | Where enforced | PRD / App Flow it serves |
 |---|---|---|
-| R6 amplification copy | §7.3 | PRD R6, §8.2 C3, F4-AC5 |
+| Amplification copy | §7.3 | §8.2 C3, F4-AC5 |
 | Verdict coding | §4.4, §6.8, A1–A2 | F4-AC1, F4-AC3, accessibility |
 | Typescale and families | §3, §11 | Performance budget, S2 |
 | Landing structure | §5.2 | S2 (verdict in under 60 s), truthfulness |
@@ -865,4 +838,4 @@ These are the places the code is deliberately simpler than the text above; none 
 | Theme | §4.3, A15–A17 | D1–D3; no product impact |
 | Accessibility | §10 | F4-AC3, TRD T10 |
 
-*End of UI/UX v3.5.*
+*End of UI/UX Specification.*

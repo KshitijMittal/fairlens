@@ -1,4 +1,4 @@
-# FairLens v2 — Backend Schema
+# FairLens — Backend Schema
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 | **Date** | 28 October 2026 |
 | **Baseline** | `docs/PRD.md` (v2.3 incl. §8.5 correction), `docs/TRD.md` (v2.4), `docs/APP_FLOW.md` (v2.3), `docs/UI_UX.md` (v3.5) |
 | **Companion** | `backend/app/db/migrations/*.sql` — this document is the specification; those files are the implementation |
-| **Next document** | `docs/IMPLEMENTATION_PLAN.md` (written; a change here requires a matching change there) |
+| **Related** | `docs/IMPLEMENTATION.md` covers schema tests and known limits |
 
 ---
 
@@ -335,7 +335,7 @@ create index analyses_sample_idx       on analyses (is_sample)
 
 **Duplicates inside the array are prevented by the owner, not by a constraint.** A `check` cannot run a subquery, so `array['C1','C1']` would pass the vocabulary and length checks. `verdict.py` builds the array from the check rows, so a duplicate means the verdict function itself is wrong — the §3.3 consistency test catches that, and it is the only place it could arise.
 
-**Anonymous sample runs never reach this table.** `user_id` is `NOT NULL` on purpose: there is no row without an owner. An anonymous sample result lives in the API process's in-memory cache (TRD §8.1, Implementation Plan P2) and expires within 30 minutes, which is what makes F9-AC5 true without a nullable owner column.
+**Anonymous sample runs never reach this table.** `user_id` is `NOT NULL` on purpose: there is no row without an owner. An anonymous sample result lives in the API process's in-memory cache (TRD §8.1, `docs/IMPLEMENTATION.md` §5) and expires within 30 minutes, which is what makes F9-AC5 true without a nullable owner column.
 
 ### 0005_analysis_checks.sql
 
@@ -1024,4 +1024,4 @@ A checklist for review, because the promise is the product.
 
 ---
 
-*End of Backend Schema v2.3.*
+*End of Backend Schema.*

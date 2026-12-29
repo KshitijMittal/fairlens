@@ -1,13 +1,12 @@
-# FairLens v2 — Product Requirements Document
+# FairLens — Product Requirements Document
 
 | | |
 |---|---|
-| **Version** | 2.3 (30 Oct: password reset by Brevo HTTPS API, no SMTP; backend host is a free Gradio Space) |
+| **Version** | 2.3 (password reset by Brevo HTTPS API, no SMTP; backend host is a free Gradio Space) |
 | **Status** | Implemented. Decisions closed. |
 | **Date** | 26 October 2026 |
 | **Product** | FairLens — pre-flight bias check for training data |
-| **Supersedes** | The v1 Streamlit app in this repository (deleted, not amended) |
-| **Next document** | `docs/IMPLEMENTATION_PLAN.md` (written; a change here requires a matching change there) |
+| **Related** | `docs/IMPLEMENTATION.md` maps each feature to its tests |
 
 ---
 
@@ -15,7 +14,7 @@
 
 - **Sections 1–7** are context: why the product exists, who it is for, and the rules that decide arguments later.
 - **Section 8** is the verdict model. It is the intellectual core; everything else serves it.
-- **Section 9** is the buildable part: twelve features, each with numbered acceptance criteria.
+- **Section 9** is the buildable part: thirteen features, each with numbered acceptance criteria.
 - **Acceptance criteria are testable statements.** If a criterion cannot be checked by a person or a test, it is written wrong and should be rewritten, not argued about.
 - Anything not required here is out of scope. Section 4 and Section 13 exist to make that explicit.
 
@@ -54,7 +53,7 @@ FairLens closes that gap at the last cheap moment: the dataset, before training.
 
 ---
 
-## 4. Non-goals (v2)
+## 4. Non-goals
 
 Deferred items go to Section 13, not to a backlog. Each row below is a decision not to build, with the reason it was decided.
 
@@ -201,7 +200,7 @@ All thresholds above live in a single configuration object and are returned with
 
 ## 9. Features
 
-Twelve features. Each has a purpose, requirements, and acceptance criteria. `F<number>-AC<number>` identifiers are stable and are used by the implementation plan's traceability table.
+Thirteen features. Each has a purpose, requirements, and acceptance criteria. `F<number>-AC<number>` identifiers are stable and are mapped to tests in `docs/IMPLEMENTATION.md`.
 
 ---
 
@@ -563,7 +562,7 @@ A portfolio-shaped product has no traffic, so adoption metrics would read zero f
 
 ---
 
-## 13. Post-v2
+## 13. Future work
 
 One line each. Not a backlog, just a record of what was deliberately left.
 
@@ -613,4 +612,4 @@ Every product decision traced to where it is enforced.
 
 ---
 
-*End of PRD v2.3.*
+*End of PRD.*
