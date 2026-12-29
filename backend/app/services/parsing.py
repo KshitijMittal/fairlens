@@ -1,4 +1,4 @@
-"""Parse, clean and detect (F1-lite, F2-lite for M0). No AI in this step.
+"""Parse, clean and detect. No AI in this step.
 
 Returns a cleaned frame plus the metadata the payload needs. Never retains
 rows beyond the caller's request lifetime.
@@ -6,7 +6,6 @@ rows beyond the caller's request lifetime.
 import io
 import logging
 import unicodedata
-from typing import BinaryIO
 
 import pandas as pd
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
@@ -67,14 +66,12 @@ def read_csv(raw: bytes) -> tuple[pd.DataFrame, dict]:
         except UnicodeDecodeError:
             continue
 
-        # Skip leading '#' attribution header lines
         lines = text.splitlines()
         while lines and lines[0].lstrip().startswith("#"):
             lines.pop(0)
         if not lines:
             raise ParseError("The file is empty.")
 
-        # Sniff delimiter from first 8 KB
         sample = "\n".join(lines[:100])  # first ~100 lines or 8KB
         delimiter = _sniff_delimiter(sample, delimiters)
 
@@ -103,12 +100,10 @@ def _sniff_delimiter(sample: str, delimiters: list[str]) -> str:
     best_score = -1
 
     for delim in delimiters:
-        # Count occurrences per line
         lines = sample.splitlines()
         if not lines:
             continue
         counts = [line.count(delim) for line in lines]
-        # Consistent delimiter: similar count across lines, at least 1
         if min(counts) >= 1 and max(counts) - min(counts) <= 2:
             score = sum(counts)
             if score > best_score:
@@ -370,7 +365,6 @@ def build_confirmation_card(frame: pd.DataFrame, detection: dict) -> dict:
     positive_val = str(detection["positive"]).strip().lower()
     group_col = detection["group"]
 
-    # Outcome column info
     outcome_values = text_labels(frame[outcome_col]).value_counts()
     positive_count = int(outcome_values.get(positive_val, 0))
     total_rows = len(frame)
@@ -383,7 +377,6 @@ def build_confirmation_card(frame: pd.DataFrame, detection: dict) -> dict:
         for label, count in groups.items()
     ]
 
-    # Factor columns (other categoricals with 2-10 unique values)
     factor_columns = []
     for c in frame.columns:
         if c in (outcome_col, group_col):
@@ -411,7 +404,6 @@ def build_confirmation_card(frame: pd.DataFrame, detection: dict) -> dict:
                 pos = int((text_labels(frame.loc[mask, outcome_col]) == positive_val).sum())
                 age_bands.append({"band": f"{band_start}-{band_end}", "n": n, "positives": pos})
 
-    # Warnings
     warnings = []
     if len(groups) == 1:
         warnings.append({
@@ -434,7 +426,6 @@ def build_confirmation_card(frame: pd.DataFrame, detection: dict) -> dict:
             "message": f"The positive value '{positive_val}' does not appear in the outcome "
                        f"column '{outcome_col}'.",
         })
-    # Minority group too small
     for label, count in groups.items():
         if count < 30:
             warnings.append({

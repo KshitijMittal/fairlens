@@ -38,7 +38,6 @@ def _make_unpooled() -> psycopg.Connection:
     return psycopg.connect(db_url, autocommit=True)
 
 
-# Module-level pool (created on demand, opened by get_pool)
 pool: ConnectionPool | None = None
 
 
@@ -65,7 +64,6 @@ def init_db() -> None:
     get_pool()
 
 
-# Re-export for convenience
 from app.db.repository import Repository  # noqa: E402
 from app.db.queries import get_query  # noqa: E402
 

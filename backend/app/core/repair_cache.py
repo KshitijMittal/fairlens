@@ -1,4 +1,4 @@
-"""Short-lived in-process store for repaired CSVs (M4, F6).
+"""Short-lived in-process store for repaired CSVs (F6).
 
 The database never sees a repaired row (F6-AC6): the three files live here for
 30 minutes after the repair runs, behind an unguessable download token.

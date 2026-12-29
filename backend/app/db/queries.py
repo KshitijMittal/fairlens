@@ -4,7 +4,6 @@ Loads all named SQL files from backend/app/db/queries/ at import time.
 Provides a simple typed wrapper around psycopg connections.
 """
 from pathlib import Path
-from typing import Any
 
 import psycopg
 

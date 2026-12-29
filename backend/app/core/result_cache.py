@@ -1,4 +1,4 @@
-"""Short-lived in-process cache for anonymous sample runs (plan P2, F9-AC5).
+"""Short-lived in-process cache for anonymous sample runs (F9-AC5).
 
 Single worker, 50-entry cap, 30-minute TTL. Never hardened beyond this.
 """

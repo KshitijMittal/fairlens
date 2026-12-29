@@ -91,16 +91,6 @@ INCONCLUSIVE_REASONS = {
     "no_negatives": "No negatives",
 }
 
-LOG_LINES = [
-    "Reading your file…",
-    "Cleaning the data…",
-    "Training a model on your data…",
-    "Training fold {fold} of {folds}…",
-    "Checking the groups…",
-    "Measuring what drove the decisions…",
-    "Writing the report…",
-]
-
 PRIVACY_LINE = (
     "We processed your file in memory and did not keep it. What is saved is the numbers "
     "on this page — and deleting your account removes them."

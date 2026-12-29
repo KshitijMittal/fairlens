@@ -65,14 +65,6 @@ class Repository:
             )
             return cur.fetchone()
 
-    def link_google_sub(self, user_id: uuid.UUID, google_sub: str) -> dict:
-        with self._pool.connection() as conn:
-            cur = conn.execute(
-                q.get_query("users_link_google_sub"),
-                {"user_id": str(user_id), "google_sub": google_sub},
-            )
-            return cur.fetchone()
-
     def set_password(self, user_id: uuid.UUID, password_hash: str) -> dict:
         with self._pool.connection() as conn:
             cur = conn.execute(
@@ -325,24 +317,6 @@ class Repository:
                 {"parent_id": str(analysis_id), "user_id": str(user_id)},
             )
 
-    # --- Checks & Groups ---
-
-    def get_checks(self, analysis_id: uuid.UUID) -> list[dict]:
-        with self._pool.connection() as conn:
-            cur = conn.execute(
-                q.get_query("checks_by_analysis"),
-                {"analysis_id": str(analysis_id)},
-            )
-            return cur.fetchall()
-
-    def get_groups(self, analysis_id: uuid.UUID) -> list[dict]:
-        with self._pool.connection() as conn:
-            cur = conn.execute(
-                q.get_query("groups_by_analysis"),
-                {"analysis_id": str(analysis_id)},
-            )
-            return cur.fetchall()
-
     # --- Narratives ---
 
     def insert_narrative(
@@ -363,14 +337,6 @@ class Repository:
                     "provider": provider,
                     "model_name": model_name,
                 },
-            )
-            return cur.fetchone()
-
-    def get_narrative(self, analysis_id: uuid.UUID) -> dict | None:
-        with self._pool.connection() as conn:
-            cur = conn.execute(
-                q.get_query("narrative_by_analysis"),
-                {"analysis_id": str(analysis_id)},
             )
             return cur.fetchone()
 
@@ -491,10 +457,6 @@ class Repository:
             )
             return cur.fetchone()
 
-    def sweep_rate_limits(self) -> None:
-        with self._pool.connection() as conn:
-            conn.execute(q.get_query("rate_limits_sweep"))
-
     # --- LLM Cache ---
 
     def get_llm_cache(self, key_hash: str) -> dict | None:
@@ -536,7 +498,7 @@ class Repository:
             )
             return cur.fetchone()
 
-    # --- Rate limit sweep (called on startup and login) ---
+    # --- Expired rows sweep (called on startup and login) ---
     def sweep_expired(self) -> None:
         with self._pool.connection() as conn:
             conn.execute(q.get_query("sessions_delete_expired"))

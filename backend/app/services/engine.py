@@ -99,7 +99,6 @@ def _maybe_sample(frame: pd.DataFrame, seed: int,
     sample_size = min(int(sampling_config.get("size", SAMPLING_THRESHOLD)), len(frame))
     sample_seed = sampling_config.get("seed", seed)
 
-    # Deterministic sampling using the seed
     rng = np.random.default_rng(sample_seed)
     indices = rng.choice(len(frame), size=sample_size, replace=False)
     indices = np.sort(indices)  # Keep original order
@@ -483,7 +482,7 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     the caller; `progress(index)` is called at each of the five engine stages.
 
     `sample_weight`, `drop_features`, `with_influence` and `seed_override` exist
-    for repairs (M4): a repair must reuse the parent's seed and folds (F6-AC2),
+    for repairs: a repair must reuse the parent's seed and folds (F6-AC2),
     may drop columns from the features it trains on, and may skip SHAP.
     """
     started = time.perf_counter()
@@ -537,12 +536,10 @@ def run(raw: bytes, dataset_name: str, confirmations: dict | None = None,
     seed = seed_override if seed_override is not None else derive_seed(
         raw, {"outcome": outcome_col, "positive": positive, "group": group_col})
 
-    # Apply sampling if configured
     frame, sampling_meta, kept = _maybe_sample(frame, seed, confirmations)
     if kept is not None and sample_weight is not None:
         sample_weight = np.asarray(sample_weight, dtype=float)[kept]
     if sampling_meta:
-        # Re-derive arrays after sampling
         y = (frame[outcome_col] == positive).astype(int).to_numpy()
         groups = parsing.text_labels(frame[group_col]).to_numpy()
         labels = sorted(set(groups))
