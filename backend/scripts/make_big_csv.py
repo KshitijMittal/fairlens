@@ -1,4 +1,4 @@
-"""G3 fixture: an exact 60 MiB CSV to push through the rewrite.
+"""Upload fixture: an exact 60 MiB CSV to push through the rewrite.
 
 Usage: python backend/scripts/make_big_csv.py [path]
 
@@ -9,7 +9,7 @@ import csv
 import os
 import sys
 
-TARGET_BYTES = 62_914_560  # 60 MiB, the number G3 asserts
+TARGET_BYTES = 62_914_560  # 60 MiB, the byte count the rewrite check asserts
 
 
 def make_big_csv(path: str, target_bytes: int = TARGET_BYTES) -> None:

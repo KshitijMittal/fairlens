@@ -1,4 +1,4 @@
-"""M6: narrative and chat caching, prompt versions, and viewer chat isolation."""
+"""Narrative and chat caching, prompt versions, and viewer chat isolation."""
 import uuid
 
 from fastapi.testclient import TestClient
@@ -10,7 +10,7 @@ from app.services import llm
 def _signup(client: TestClient) -> None:
     res = client.post("/v1/auth/signup", json={
         "email": f"{uuid.uuid4().hex}@example.com",
-        "password": "Correct-horse-1", "display_name": "M6"})
+        "password": "Correct-horse-1", "display_name": "Cache"})
     assert res.status_code == 201, res.text
 
 

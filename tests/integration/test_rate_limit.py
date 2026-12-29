@@ -1,4 +1,4 @@
-"""M8: rate limits, Retry-After and no stored row on refusal (F12, TRD 10.1)."""
+"""Rate limits, Retry-After and no stored row on refusal (F12, TRD 10.1)."""
 import json
 import uuid
 from concurrent.futures import ThreadPoolExecutor

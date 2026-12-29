@@ -1,4 +1,4 @@
-"""M5 API paths: shares, history, account counts and deletion (F7, F9)."""
+"""Shares, history, account counts and deletion (F7, F9)."""
 import uuid
 
 from fastapi.testclient import TestClient
@@ -10,7 +10,7 @@ from app.services import rate_limit
 def _signup(client: TestClient) -> dict:
     email = f"{uuid.uuid4().hex}@example.com"
     res = client.post("/v1/auth/signup", json={
-        "email": email, "password": "Correct-horse-1", "display_name": "M5"})
+        "email": email, "password": "Correct-horse-1", "display_name": "Account"})
     assert res.status_code == 201, res.text
     return {"email": email, "password": "Correct-horse-1", **res.json()}
 

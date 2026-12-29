@@ -1,4 +1,4 @@
-"""M4: the repairs endpoint, its downloads, and what reaches the database."""
+"""The repairs endpoint, its downloads, and what reaches the database."""
 import json
 import uuid
 from pathlib import Path
