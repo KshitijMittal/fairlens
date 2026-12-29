@@ -1,148 +1,259 @@
-# FairLens v2
+# FairLens
 
-**A fairness audit tool that tells you what your data would teach a model — before the model learns it.**
+**A fairness pre-flight for training data. Upload a CSV, confirm what the columns mean, and see what your data would teach a model before the model learns it.**
+
+[![CI](https://github.com/KshitijMittal/fairlens/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/KshitijMittal/fairlens/actions/workflows/ci.yml)
+[![Next.js](https://img.shields.io/badge/Next.js-15.5.31-black?logo=nextdotjs)](https://nextjs.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.162-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://www.python.org)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**Live demo:** [fairlens-app.vercel.app](https://fairlens-app.vercel.app) · **API health:** [kshitijmittal07-fairlens-probe.hf.space/v1/health](https://kshitijmittal07-fairlens-probe.hf.space/v1/health)
+
+---
+
+![FairLens landing page](docs/screenshots/landing-light.png)
 
 ## What it does
 
-Upload a CSV (or use one of the three bundled samples), confirm what the columns mean, and watch the analysis run. You get:
+FairLens analyses a tabular dataset for bias before a model is trained on it. It accepts CSV and XLSX files up to 50 MB (100,000 rows), with seeded sampling for datasets over 50,000 rows and one-click bundled samples so you can try it without uploading anything.
 
-- A **verdict** — Fail / Warn / Inconclusive / Pass
-- **Five checks** — Historical disparity, Model disparity, Amplification, Equal opportunity, Sample adequacy — each with a value, a 95% confidence interval, and a plain-language sentence
-- **Who is affected** — the groups that are disadvantaged, by how much, with confidence intervals
-- **Amplification** — whether the model widens, keeps, or narrows the gap the data already contains
-- **Technical view** — per-group rates, TPR/FPR, model card, encoding, proxy scan
-- **Repairs** — reweigh, resample, drop-proxies; each re-run on the re-uploaded file, compared side by side
-- **Report** — short and full, print-ready, with a share link that can be revoked
-- **Narrative and chat** — AI prose checked against server-authored placeholders with a labelled template fallback, and report-scoped chat with metric citations
-- **Account** — password, Google sign-in, theme, delete with a cascade that leaves zero rows
+- **Verdict first.** One of `Fail`, `Warn`, `Inconclusive` or `Pass`, with the checks that decided it. `Inconclusive` is never treated as `Pass`.
+- **Five checks** — each reports a value, a 95% confidence interval, and a plain-language sentence.
+- **Who is affected** — the disadvantaged groups, by how much, and the uncertainty around the estimate.
+- **Technical view** — per-group selection rates, TPR/FPR, model card, encoding choices, proxy scan, SHAP influence, stress and definition sensitivity.
+- **Repairs** — reweigh, resample, or drop sensitive columns and proxies. Each repair is scored with the same folds and seed as the report and compared side by side.
+- **Report** — short and full views, print-ready in greyscale, shareable through a revocable link.
+- **Narrative and chat** — AI prose checked against server-authored numbers and facts, with a labelled template fallback; report-scoped chat cites the metrics it draws on.
+- **Accounts** — email/password and Google sign-in, saved history, profile, theme, and full account deletion.
 
-## What it does NOT do
+### The verdict and the five checks
 
-- No raw data is ever stored. The uploaded file is parsed, analysed, and discarded in one request.
-- No model is trained on your data across users. Every analysis is independent.
-- No third-party cookies, no tracking, no fingerprinting.
-- No offline access, no refresh tokens — Google sign-in uses the standard code flow with PKCE.
+| Code | Check | What it looks at |
+|---|---|---|
+| C1 | **Historical disparity** | Selection rates between groups in the recorded outcomes |
+| C2 | **Model disparity** | Selection rates between groups in the model's predictions |
+| C3 | **Amplification** | Whether the model widens, preserves, or narrows the gap already in the data |
+| C4 | **Equal opportunity** | True-positive-rate gap between groups |
+| C5 | **Sample adequacy** | Whether group sizes and outcome counts are enough to trust the result |
+
+The overall verdict is the most severe state across the checks: `Fail` > `Inconclusive` > `Warn` > `Pass`. Confidence intervals come from a seeded 1,000-resample bootstrap, so the same file and confirmations always produce the same result.
+
+### Bundled samples
+
+| Sample | Group column | Outcome | Parity ratio | Verdict |
+|---|---|---|---|---|
+| `loan_approvals.csv` | `gender` | `decision = approved` | 0.695 | **Fail** — C1 and C2 fail |
+| `hiring_shortlist.csv` | `ethnicity` | `shortlisted = yes` | 0.875 | **Warn** — C1 and C2 warn |
+| `scholarship.csv` | `region` | `awarded = yes` | 0.995 | **Pass** — all five checks green |
+
+Sources, perturbations and licences are documented in [`samples/README.md`](samples/README.md).
+
+## Screenshots
+
+| Confirm the columns | Compare repairs |
+|---|---|
+| ![Confirmation step](docs/screenshots/confirmation.png) | ![Repair comparison](docs/screenshots/repairs.png) |
+
+![Report view](docs/screenshots/report-light.png)
+
+## How an analysis runs
+
+```mermaid
+flowchart LR
+    A[Upload CSV / XLSX or pick a sample] --> B[Inspect: parse, clean, detect columns]
+    B --> C[Confirm outcome, positive value, group]
+    C --> D[Engine: C1-C5, bootstrap CIs, model card, proxies]
+    D --> E[Verdict, narrative, report]
+    E --> F[Optional: repairs re-scored on the same folds]
+    E --> G[Optional: share link or report chat]
+```
+
+The upload and analysis stream progress as NDJSON through the Next.js rewrite, so the stage list updates while the engine runs.
 
 ## Architecture
 
-```
-┌─────────────────────────────────────────────┐
-│  Vercel (Next.js App Router)                │
-│  /api/* → rewrite → Hugging Face Space      │
-└────────────────────────────┬────────────────┘
-                             │ HTTPS, response streamed
-                             ▼
-┌─────────────────────────────────────────────┐
-│  Hugging Face Space (Gradio SDK, Free)      │
-│  FastAPI inside Gradio, one uvicorn worker  │
-│  All maths, all SQL, all secrets here       │
-└────────────────────────────┬────────────────┘
-                             │ psycopg3, TLS, pooled
-                             ▼
-┌─────────────────────────────────────────────┐
-│  Neon Postgres (Free tier)                  │
-│  Aggregates, text, tokens only              │
-│  Never a row of the uploaded file           │
-└─────────────────────────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph Browser
+        U[Visitor]
+    end
+
+    subgraph Vercel["Vercel (Next.js 15 App Router)"]
+        W[Pages and components]
+        M[Middleware: forwards client IP with shared secret]
+        R[/api/* rewrite/]
+    end
+
+    subgraph Space["Hugging Face Space (Gradio SDK mount, free tier)"]
+        API[FastAPI: all maths, SQL, secrets]
+        E[Engine: scikit-learn, fairlearn, SHAP, bootstrap]
+        API --> E
+    end
+
+    DB[(Neon Postgres 16<br/>aggregates, report text, tokens only)]
+
+    U --> W
+    W --> M --> R -->|HTTPS, streamed| API
+    API -->|psycopg3 pool| DB
 ```
 
-- **Frontend:** Next.js 14 (App Router), server components, self-hosted fonts (every screen since M3)
-- **Backend:** FastAPI, psycopg3 (pooled), scikit-learn, fairlearn, SHAP, 1000-resample bootstrap
-- **Database:** Neon Postgres 16, 14 migrations, advisory lock at boot, immutable metrics
-- **Auth (M2):** Email/password (argon2id), Google OAuth, Brevo HTTPS for password reset
-- **Deployment:** Vercel Hobby (free), HF Space (ZeroGPU, free), Neon free tier
+- The browser only talks to the Next.js origin; the FastAPI backend is never called directly.
+- Vercel rewrites `/api/*` to the Hugging Face Space. A shared secret (`TRUSTED_PROXY_SECRET`) lets the Vercel middleware pass the real visitor IP to the API for rate limiting.
+- The backend runs in a single uvicorn worker inside a Gradio mount, applies 17 SQL migrations under an advisory lock at boot, and keeps the engine deterministic.
 
-## Quick start (local)
+### Privacy and security model
+
+- **No raw data is stored.** The uploaded file is parsed, analysed, and discarded in one request. The database never receives a row of the file — only aggregates, generated report text, share tokens, and account records. `tests/test_no_row_data.py` enforces this. A repaired CSV is generated on demand and served only through a short-lived download token.
+- **No training across users.** Every analysis is independent, and no third-party cookies or tracking are used.
+- **Authentication.** Passwords are hashed with argon2id and require at least 8 characters with upper, lower, numeric and special characters. Sessions use `HttpOnly`, `SameSite=Lax` cookies that are `Secure` in production. Google sign-in uses the standard authorization-code flow with PKCE and minimal scopes; existing email accounts are never auto-linked.
+- **Rate limits.** Client IPs are hashed with `RATE_LIMIT_PEPPER` before they touch the database. Production boot refuses to start without the required secrets (`BREVO_API_KEY`, `BREVO_SENDER`, `RATE_LIMIT_PEPPER`).
+- **Sharing and deletion.** Share links can be revoked at any time. Account deletion cascades through every table and leaves zero rows.
+- **AI narrative guard.** LLM output is validated against server-authored numbers; any mismatch or provider failure falls back to a labelled deterministic template.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 15 (App Router), React 18, TypeScript, self-hosted Geist fonts, inline SVG charts, custom CSS with light/dark tokens |
+| Backend | Python 3.12+, FastAPI, uvicorn, pandas, NumPy, SciPy, scikit-learn, fairlearn, SHAP, openpyxl, psycopg3 |
+| Data | PostgreSQL 16 (Neon in production), plain SQL migrations, no ORM |
+| Auth | argon2id, Google OAuth 2.0 (PKCE), Brevo HTTPS API for password reset |
+| AI narrative | Gemini 3.5 Flash Lite primary, OpenRouter fallback, deterministic template fallback |
+| Testing | pytest (unit, golden, integration, contract, log hygiene), Playwright, axe-core, contrast specs |
+| Deployment | Vercel Hobby, Hugging Face Space (Gradio SDK, ZeroGPU free tier), Neon free tier, Docker Compose locally |
+
+## Getting started
+
+### Full stack with Docker
+
+Requires Docker Desktop.
 
 ```bash
-# Prerequisites: Docker Desktop, Python 3.12+, Node 20+
-git clone <repo>
+git clone https://github.com/KshitijMittal/fairlens.git
 cd fairlens
-
-# Start local stack (Postgres on :5433, API on :7260)
+cp .env.example .env    # fill in what you need; everything optional has a fallback
 docker compose up -d --build
+```
 
-# Run the unit tests (no database needed), from the repository root
-.\.venv\Scripts\Activate.ps1
+This starts Postgres 16 on `127.0.0.1:5433` and the API on `127.0.0.1:7860`. Run the web app separately:
+
+```bash
+cd web
+npm ci
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+Notes:
+
+- `API_ORIGIN` defaults to `http://127.0.0.1:7860`. Use the IP rather than `localhost`: on Windows, `localhost` resolves to `::1` first while the compose port is IPv4, so proxied calls fail.
+- Keep the web port equal to `APP_ORIGIN` in the API environment, or password-reset and OAuth redirect links will point at the wrong address.
+- Do not run `next build` while `next dev` is serving: both use `web/.next`, and the build replaces chunks the dev server has loaded. Stop the dev server, build, then start.
+- The app starts in template-fallback mode when AI keys are absent. Google sign-in is hidden when its client credentials are unset.
+
+### Tests
+
+```bash
+# Backend: unit and golden tests need no database
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1    # macOS/Linux: source .venv/bin/activate
+pip install -e "./backend[dev]"
 pytest -q --ignore=tests/integration
 
-# Run the integration tests against the compose Postgres
-# (TEST_DATABASE_URL must point at a disposable database: the suite recreates the schema)
+# Integration tests against the compose Postgres.
+# TEST_DATABASE_URL must point at a disposable database: the suite recreates the schema.
 $env:TEST_DATABASE_URL = "postgresql://fairlens:fairlens@localhost:5433/fairlens"
 pytest tests/integration -q
 
-# Frontend
+# Frontend checks
 cd web
-npm install
-npm run dev
-# Open http://localhost:3000 — the port must equal APP_ORIGIN in the API's env,
-# or reset links point at a dead address. Pick one port and use it for both.
+npm ci
+npx tsc --noEmit
+npm run build
+
+# End-to-end (requires the compose stack and the web server on :3000)
+npx playwright install chromium
+npm run test:e2e
 ```
 
-Do not run `next build` while `next dev` is serving: both use `web/.next`, and the
-build replaces the chunks the dev server has already loaded (every page then 500s
-with `Cannot find module './…js'`, and static CSS 404s). Stop the dev server, build,
-then start.
-
 ## Environment variables
+
+Copy `.env.example` to `.env`; it lists every variable. The backend reads its own process environment and `.env`.
 
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | Yes | Pooled Postgres connection string |
-| `DATABASE_URL_UNPOOLED` | Yes | Direct Postgres connection for migrations |
-| `ENV` | No | `development` by default; `production` on the Space |
-| `APP_ORIGIN` | Yes | Public web origin, used for reset links and the Google callback |
-| `API_ORIGIN` | Yes (web) | Backend origin the Next server proxies to; defaults to `http://127.0.0.1:7260`. Use the IP, not `localhost`: on Windows `localhost` resolves to `::1` first and the compose port is IPv4, which turns every proxied call into a 500 |
-| `HF_TOKEN` | Deploy only | Hugging Face token; never read by the app |
-| `GOOGLE_CLIENT_ID` | Optional | Google OAuth client; sign-in is hidden when unset |
-| `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth secret |
-| `BREVO_API_KEY` | M2 | Brevo API key for password reset emails |
-| `BREVO_SENDER` | M2 | Verified sender address in Brevo |
-| `GEMINI_API_KEY` | M6 | AI narrative (optional; template works without) |
-| `OPENROUTER_API_KEY` | M6 | Fallback AI provider |
-| `RATE_LIMIT_PEPPER` | M8 (production) | Pepper for hashing client IPs in rate-limit counters; production boot refuses to start without it |
+| `DATABASE_URL_UNPOOLED` | Yes | Direct connection used for migrations; falls back to `DATABASE_URL` |
+| `ENV` | No | `development` by default; `production` enables strict startup guards and secure cookies |
+| `APP_ORIGIN` | Yes | Public web origin, used for password-reset links and the Google OAuth callback |
+| `API_ORIGIN` | Yes (web) | Backend origin the Next server proxies to; defaults to `http://127.0.0.1:7860` |
+| `HF_TOKEN` | Deploy only | Hugging Face token used by `backend/scripts/deploy_space.py`; never read by the app |
+| `GOOGLE_CLIENT_ID` | Optional | Google OAuth client ID; sign-in is hidden when unset |
+| `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth client secret |
+| `BREVO_API_KEY` | Yes (production) | Brevo API key for password-reset emails over HTTPS |
+| `BREVO_SENDER` | Yes (production) | Verified sender address in Brevo |
+| `GEMINI_API_KEY` | Optional | Primary AI narrative provider |
+| `OPENROUTER_API_KEY` | Optional | Fallback AI narrative provider |
+| `OPENROUTER_BASE_URL` | Optional | OpenRouter base URL; defaults to `https://openrouter.ai/api/v1` |
+| `RATE_LIMIT_PEPPER` | Yes (production) | Pepper for hashing client IPs in rate-limit counters; production boot refuses to start without it |
+| `TRUSTED_PROXY_SECRET` | Recommended | Shared secret between the Vercel middleware and the API for forwarding client IPs; set the same value in Vercel and the Space |
 
-Copy `.env.example` to `.env` and fill in values. The app starts in template-fallback mode if AI keys are missing.
+## Testing and CI
 
-## Project status
+Every push to `main` and every pull request runs [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
-| Milestone | Status | Notes |
-|---|---|---|
-| **Day Zero** | ✅ Complete | Repo reset, five gates passed (G1–G4, G9) on free stack |
-| **M0 — Walking Skeleton** | ✅ Complete | One sample analysed through deployed stack, tests passing |
-| **M1 — Database** | ✅ Complete | 14 migrations, runner with advisory lock and checksum guard, repository, stored-payload read path, Docker + compose, 12 integration tests green. Deployed: live `/v1/health` reports `"database": true`, samples return pass/fail/warn, Neon holds 14 migrations |
-| **M2 — Accounts, Upload, Confirmation** | ✅ Complete | Signup/login/logout, sessions, `/v1/me`, Google OAuth, password reset, upload guards, confirmation card with refusal, sampling and XLSX sheet choice, streamed six-stage log with `ping`. 70 unit + 23 integration tests and 3 Playwright specs pass locally; deployed and verified through the Vercel rewrite on `fairlens-app.vercel.app` (streamed run, G1) |
-| **M3 — Verdict Interface** | ✅ Complete (local) | `UI_UX.md` v3.3 built: Geist Sans/Mono self-hosted, neutral token set, a 56 px app bar with one action, a hero whose second column is the dropzone, the four lead blocks with verbatim copy, five check rows with intervals and methods, SVG selection-rate chart with a data-table alternative, affected groups and amplification, collapsed technical view incl. influence, server-resolved theme with no flash, motion with `prefers-reduced-motion`. The confirmation mapping panel, six-step run log and auth dialog use the same system. 22 unit + 17 Playwright specs green, `tsc` clean, build green; not yet deployed |
-| **M4 — Repairs** | ✅ Complete (local) | Reweigh, resample, drop-proxies under the parent seed and folds; SHA-256 file check on re-upload; sample runs re-run from the bundled CSV; comparison table, recommendation rule, server notice, per-strategy CSV downloads kept 30 minutes; stored runs persist three child analyses and refresh by delete+insert; unit, integration and Playwright repairs specs pass locally; UI_UX §6.16 added (v3.4). Not yet deployed |
-| **M5 — Report, Share, History, Account** | ✅ Complete (local) | Short and full print with the light palette, stored JSON download, technical jump, hashed share create/list/revoke with immediate 404, read-only `/shared/[token]`, history with sample chip/filter, load more and confirmed delete, account theme preference, password change and typed-phrase deletion with single-query counts; unit, integration and Playwright specs pass locally. Not yet deployed |
-| **M6 — Narrative & Chat** | ✅ Complete (local) | Gemini primary / OpenRouter fallback with digit guard and placeholder substitution, labelled template fallback, result-hash cache with `prompt_version`, owner chat transcript, share-viewer chat answered and discarded, citations from stored metric keys, chat panel hidden in print; unit, integration and Playwright narrative specs pass locally. Not yet deployed |
-| **M7 — Verification** | ⏳ Complete (local) | Committed `backend/openapi.json` with a reproducible export script and `openapi-typescript` client in `web/lib/api-types.ts` checked by `git diff --exit-code`; `.github/workflows/ci.yml` runs contract, unit/golden/integration/log-hygiene tests, builds the image and boots it to migrate and analyse a sample, then runs the full Playwright suite including `@axe-core/playwright` checks on four verdict states and login. 133 backend and 33 Playwright tests pass locally. Vercel previews come from its GitHub integration. Workflow not yet run on GitHub and not deployed |
-| **M8 — Hardening** | ⏳ Complete (local) | Peppered per-IP 5/hour anonymous and per-account 20/hour analysis limits, separate 60/hour AI-call, 3/hour reset-email and 10/hour IP+email login-failure buckets, atomic UPSERT counters with computed `Retry-After` 429s, expired-session/used-reset-token/old-window sweeps on startup and login, production startup guard for sender and pepper, `/privacy` page linked from the landing footer, and a 14-minute keep-alive workflow. Unit, integration and Playwright suites pass locally; keep-alive workflow not yet run on GitHub and not deployed |
+- **Contract** — exports OpenAPI from the FastAPI app and fails if `backend/openapi.json` drifted; checks `web/lib/api-types.ts` matches the contract.
+- **Backend** — pytest against a Postgres 16 service covering unit logic, golden sample verdicts, integration flows against the real schema, payload contract, deterministic report text, log hygiene, and the no-row-data guarantee.
+- **Frontend** — `npm ci`, `npm audit --omit=dev`, `tsc --noEmit`, and `next build`.
+- **End-to-end** — boots the compose stack, verifies the image migrates and analyses a sample, then runs the Playwright suite (upload, confirmation, verdicts, repairs, sharing, accounts, accessibility, contrast, print, theme, narrative).
 
-### Cut line items dropped (per plan IP5)
+## Project structure
 
-| Order | Item | Milestone | Reason |
-|---|---|---|---|
-| 1 | Chat | M6 | Narrative and report survive |
-| 2 | Google sign-in | M2 | Email/password and reset remain |
-| 3 | Repairs | M4 | Verdict, report, technical view survive |
-
-**Never dropped:** the five checks and their intervals, the four lead blocks and their copy, upload and confirmation, report and print, account deletion with its cascade test.
+```text
+fairlens/
+├── backend/
+│   ├── app/
+│   │   ├── api/          # FastAPI routers: auth, account, analyses, chat, shares
+│   │   ├── auth/         # argon2id hashing, sessions, Google OAuth
+│   │   ├── core/         # config, verdicts, report text, caches, problem responses
+│   │   ├── db/           # pool, repository, migrations/*.sql, queries/*.sql
+│   │   └── services/     # engine, parsing, upload, repairs, rate limit, LLM narrative
+│   ├── scripts/          # deploy_space.py, export_openapi.py, make_big_csv.py
+│   ├── space/            # Hugging Face Gradio mount wrapper
+│   ├── Dockerfile
+│   ├── openapi.json
+│   └── pyproject.toml
+├── web/
+│   ├── app/              # Next.js routes: landing, analysis/[id], shared/[token], auth, account
+│   ├── components/       # landing, report, dropzone, confirmation, run log, auth
+│   ├── e2e/              # Playwright specs and fixtures
+│   ├── lib/              # API client types, profile options, error helpers
+│   ├── middleware.ts     # forwards visitor IP behind a shared secret
+│   └── package.json
+├── samples/              # three bundled datasets and their sources
+├── scripts/              # make_samples.py
+├── tests/                # pytest suites; integration/ recreates the schema
+├── docs/                 # product, technical, UI, schema, and test documentation
+├── docker-compose.yml
+├── LICENSE
+└── README.md
+```
 
 ## Documentation
 
-- `docs/PRD.md` — Product Requirements Document
-- `docs/TRD.md` — Technical Requirements Document
-- `docs/APP_FLOW.md` — App flow, routes, states, transitions
-- `docs/UI_UX.md` — Visual design, copy, components, accessibility
-- `docs/BACKEND_SCHEMA.md` — Database schema, migrations, queries, payload contract
-- `docs/IMPLEMENTATION_PLAN.md` — Milestones, tests, cut line, risks, done definition
-- `samples/README.md` — Bundled samples, sources, licences, perturbations
+| Document | Contents |
+|---|---|
+| [`docs/PRD.md`](docs/PRD.md) | Product requirements, users, features, acceptance criteria |
+| [`docs/TRD.md`](docs/TRD.md) | Technical architecture, pipeline, API, security, deployment |
+| [`docs/APP_FLOW.md`](docs/APP_FLOW.md) | Routes, states, and transitions |
+| [`docs/UI_UX.md`](docs/UI_UX.md) | Visual system, copy, components, accessibility, performance |
+| [`docs/BACKEND_SCHEMA.md`](docs/BACKEND_SCHEMA.md) | Entities, invariants, migrations, queries, payload contract |
+| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | Milestones, test map, risks, definition of done |
+| [`samples/README.md`](samples/README.md) | Bundled samples, sources, licences, perturbations |
 
-## Licence
+## License
 
-MIT.
-
----
-
-*FairLens v2 — built for the PRD, tested by the plan, deployed on free infrastructure.*
+FairLens is released under the [MIT License](LICENSE). Bundled sample datasets carry their own licences, noted in [`samples/README.md`](samples/README.md): `loan_approvals.csv` is derived from UCI Statlog (German Credit) data under CC BY 4.0, and the other two samples are synthetic CC0.
