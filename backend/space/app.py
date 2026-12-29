@@ -1,7 +1,7 @@
-"""FairLens backend on a free Hugging Face Gradio Space (M1).
+"""FairLens backend on a free Hugging Face Gradio Space.
 
 The real FastAPI app lives in backend/app; this file is only the mount
-wrapper the Gradio SDK needs. Probe endpoints are gone.
+wrapper the Gradio SDK needs.
 """
 import socket
 
@@ -9,8 +9,6 @@ try:
     import spaces  # ZeroGPU runtime handshake; no-op elsewhere
 except ImportError:  # local run without the spaces package
     spaces = None
-
-import os
 
 import gradio as gr
 import uvicorn
@@ -33,9 +31,6 @@ def root() -> RedirectResponse:
 # Mount Gradio off the root and with SSR off: at "/" its routes (and the SSR node
 # front proxy) serve the SPA for every path, hiding /v1/*.
 if __name__ == "__main__":
-    for name in ("SPACES_ZERO_GPU", "SPACES_ZERO_DEVICE_API_URL", "PORT", "GRADIO_SERVER_PORT"):
-        print(f"env {name}={os.environ.get(name)}", flush=True)
-
     port = None
     for candidate in [7860, 7861] + list(range(7862, 7960)):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -55,12 +50,10 @@ if __name__ == "__main__":
         try:
             from spaces.config import Config
 
-            print(f"zero_gpu={Config.zero_gpu}", flush=True)
             if Config.zero_gpu:
                 from spaces.zero.client import startup_report
 
                 startup_report()
-                print("startup_report sent", flush=True)
         except Exception as exc:
             print(f"startup_report failed: {exc!r}", flush=True)
 

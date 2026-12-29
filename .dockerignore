@@ -8,3 +8,10 @@ web/.next
 samples/_gate
 docs
 tests
+.github
+.env
+.env.*
+.neon
+.vercel
+qa-report
+shots

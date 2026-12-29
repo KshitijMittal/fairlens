@@ -1,7 +1,6 @@
-"""The FastAPI app (M2): health, auth, analyses, streaming."""
+"""The FastAPI app: health, auth, analyses, streaming."""
 import logging
 import sys
-import time
 import uuid
 from contextlib import asynccontextmanager
 
@@ -48,7 +47,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="FairLens", version=ENGINE_VERSION, lifespan=lifespan)
 install_error_handlers(app)
 
-# Include routers
 app.include_router(auth.router)
 app.include_router(auth.me_router)
 app.include_router(account.router)
@@ -65,18 +63,6 @@ def problem(request: Request, status: int, code: str, title: str, detail: str) -
     )
 
 
-def _versions() -> dict:
-    versions = {"engine": ENGINE_VERSION}
-    for name in ("shap", "fairlearn", "pandas", "numpy", "scikit-learn"):
-        module = {"scikit-learn": "sklearn"}.get(name, name)
-        try:
-            mod = __import__(module)
-            versions[name] = getattr(mod, "__version__", "unavailable")
-        except Exception:
-            versions[name] = "unavailable"
-    return versions
-
-
 async def _check_database() -> bool:
     try:
         with get_pool().connection() as conn:
@@ -90,8 +76,6 @@ async def health() -> dict:
     return {
         "status": "ok",
         "database": await _check_database(),
-        "versions": _versions(),
-        "time": time.time(),
     }
 
 
