@@ -16,12 +16,9 @@ FairLens checks a tabular dataset for bias before a model is trained on it. Uplo
 
 A 90-second walkthrough of a real run: upload, confirm the columns, verdict, repairs, then share, open the link signed out, and revoke it.
 
-<video controls muted playsinline preload="metadata" poster="docs/screenshots/demo-poster.jpg" width="100%">
-  <source src="docs/demo.mp4" type="video/mp4">
-  <a href="docs/demo.mp4">Open the demo video (MP4, 20 MB)</a>
-</video>
+https://github.com/user-attachments/assets/f15021c1-987a-4750-abd3-3d44e62572d9
 
-If the player does not load, [download or open `docs/demo.mp4`](docs/demo.mp4) directly.
+If the player does not load, [open the demo video](https://github.com/user-attachments/assets/f15021c1-987a-4750-abd3-3d44e62572d9) or [download `docs/demo.mp4`](docs/demo.mp4) directly.
 
 ![FairLens landing page](docs/screenshots/landing-light.png)
 
