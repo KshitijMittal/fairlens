@@ -1,23 +1,14 @@
-# FairLens — Technical Requirements Document
+# FairLens technical requirements document
 
 | | |
 |---|---|
 | **Version** | 2.4 |
 | **Status** | Implemented. All 10 decisions closed. |
 | **Date** | 26 October 2026 |
-| **Baseline** | `docs/PRD.md` v2.3 — every decision here exists to satisfy a feature or acceptance criterion there |
-| **Related** | `docs/IMPLEMENTATION.md` contains the code map, test map and measured deployment results |
+| **Baseline** | `docs/PRD.md` v2.3, every decision here satisfies a feature or acceptance criterion there |
+| **Related** | `docs/IMPLEMENTATION.md` holds the code map, test map and measured deployment results |
 
----
-
-## 0. How to read this document
-
-- **Sections 1–3** are the shape of the system: what runs where, and the order in which one click turns into a verdict.
-- **Sections 4–10** are the buildable core: data access, auth, the analysis pipeline, the streaming contract, the HTTP API, the frontend, and shared state.
-- **Sections 11–14** are how it is kept safe, deployed and tested.
-- **Section 15** records operational risks and how each was verified or mitigated; measured outcomes live in `docs/IMPLEMENTATION.md` §3.
-- Every decision has an identifier (`T1`–`T10`) so the PRD's traceability table can point at it. Decisions chosen without a hard product constraint are marked **[default]**.
-- **No SQL DDL and no screen descriptions appear here.** Table shapes live in `docs/BACKEND_SCHEMA.md`; screens live in `docs/APP_FLOW.md` and `docs/UI_UX.md`.
+Decisions carry IDs (`T1`-`T10`) for the PRD traceability table. Unconstrained ones are marked **[default]**. Table shapes: `docs/BACKEND_SCHEMA.md`. Screens: `docs/APP_FLOW.md`, `docs/UI_UX.md`.
 
 ---
 
@@ -27,7 +18,7 @@ Three services, one of which holds state.
 
 ```
                     ┌───────────────────────────────────────────┐
-                    │  VERCEL — Hobby plan (free, no card)      │
+                    │  VERCEL - Hobby plan (free, no card)      │
    browser ────────▶│  web/  Next.js App Router                 │
                     │  · server components for static shells    │
                     │  · client components for anything live    │
@@ -35,7 +26,7 @@ Three services, one of which holds state.
                     └──────────────────┬────────────────────────┘
                                        │ HTTPS, response streamed
                     ┌──────────────────▼────────────────────────┐
-                    │  HUGGING FACE SPACE — Gradio (free)       │
+                    │  HUGGING FACE SPACE - Gradio (free)       │
                     │  backend/space/  FastAPI inside Gradio   │
                     │  · one uvicorn process on port 7860      │
                     │  · all maths, all SQL, all secrets        │
@@ -43,7 +34,7 @@ Three services, one of which holds state.
                     └──────────────────┬────────────────────────┘
                                        │ psycopg 3, TLS, pooled
                     ┌──────────────────▼────────────────────────┐
-                    │  NEON — Postgres free tier               │
+                    │  NEON - Postgres free tier               │
                     │  aggregates, text, tokens only           │
                     │  never a row of the uploaded file        │
                     └───────────────────────────────────────────┘
@@ -52,71 +43,59 @@ Three services, one of which holds state.
      · Gemini API (primary narrative)
      · OpenRouter (failover narrative)
      · api.brevo.com:443 (password reset)
-     · api.github.com — never; the keep-alive runs from GitHub, not here
+     · api.github.com - never; the keep-alive runs from GitHub, not here
 ```
 
-**Why this shape and not another.** Hugging Face Spaces is the only free, no-card host that gives enough RAM for pandas + scikit-learn + SHAP together. Docker Spaces require PRO, so the backend runs under the Gradio SDK with FastAPI mounted inside it: same Python process, same port, no paid plan. Vercel is the natural home for Next.js and its Hobby tier needs no payment method. Neon's free Postgres is enough because we store aggregates and text, never rows. The full comparison is in Appendix A.
-
-**What the architecture deliberately omits.**
+Hugging Face Spaces is the only free, no-card host with RAM for pandas, scikit-learn and SHAP. Docker Spaces need PRO, so FastAPI mounts inside Gradio in one process on one port. Vercel Hobby hosts Next.js card-free. Neon free Postgres holds aggregates and text, never rows. Appendix A compares alternatives.
 
 | Omitted | Because |
 |---|---|
-| Blob / object storage | The product's promise is that the file is never stored. Adding storage would break C3 rather than support it. |
-| A job queue or worker process | The work takes seconds and streams in one request (T4). A queue would add a stuck-state failure mode the free host makes likely. |
-| Redis or any second vendor | Postgres UPSERT counters do the job (T9). |
-| A server-side PDF renderer | Print-to-PDF in the browser (PRD F7). |
-| A CDN in front of the API | The Space is already behind one. |
+| Blob or object storage | The file is never stored. Storage would break C3. |
+| A job queue or worker | Work streams in one request (T4). A queue adds a stuck-state failure the free host makes likely. |
+| Redis or another vendor | Postgres UPSERT counters (T9). |
+| A server-side PDF renderer | Browser print-to-PDF (PRD F7). |
+| A CDN in front of the API | The Space already has one. |
 
 ---
 
 ## 2. Component responsibilities
 
-| Component | Owns | Explicitly does not own |
+| Component | Owns | Does not own |
 |---|---|---|
-| **Next.js (`web/`)** | Routing, layout, all rendering, form state, streamed-progress display, print stylesheet, chart drawing | Metric computation, threshold values, any copy containing a number, any secret |
-| **FastAPI (`backend/`)** | Parsing, encoding, model training, metrics, bootstrap intervals, repairs, narrative generation, all persistence, all authorisation | Rendering, chart layout, deciding what a number means to the user |
-| **Neon Postgres** | Accounts, sessions, analyses, metrics, narrative text, chat, share tokens, rate-limit counters, LLM cache | File rows, repaired datasets, anything that would identify an individual in the uploaded data |
-| **GitHub Actions** | Lint, test, image build, keep-alive ping, deploy triggers | Holding any secret that the runtime also holds |
+| **Next.js (`web/`)** | Routing, layout, rendering, form state, streamed progress, print stylesheet, chart drawing | Metric computation, thresholds, copy with numbers, secrets |
+| **FastAPI (`backend/`)** | Parsing, encoding, training, metrics, bootstrap intervals, repairs, narratives, persistence, authorisation | Rendering, chart layout, what a number means |
+| **Neon Postgres** | Accounts, sessions, analyses, metrics, narrative text, chat, share tokens, rate-limit counters, LLM cache | File rows, repaired datasets, anything identifying an individual in uploaded data |
+| **GitHub Actions** | Lint, test, image build, keep-alive ping, deploy triggers | Secrets the runtime also holds |
 
-**The rule that keeps the split honest:** the frontend may not compute, derive, or adjust a number. Every figure it displays arrives in the payload, already rounded, with its interval and its threshold. If the UI needs a percentage, the API sends a percentage. This is what makes PRD F4-AC6 and F3-AC7 testable rather than aspirational.
+The frontend never computes, derives or adjusts a number. Figures arrive rounded with interval and threshold. Needed percentages come from the API. This makes F4-AC6 and F3-AC7 testable.
 
 ---
 
 ## 3. Request lifecycle
 
-One analysis, end to end. Each step names the decisions it exercises.
-
-| # | Step | Where | Decisions in play |
+| # | Step | Where | Decisions |
 |---|---|---|---|
-| 1 | Owner picks a bundled sample or drops a file | `web/` | — |
-| 2 | File posted to `POST /v1/analyses/inspect`; server parses, cleans, detects candidates, returns the confirmation card. **No rows are retained.** | Space | T2, T4 |
-| 3 | Owner confirms or changes the meaning; client holds the `File` object in memory | `web/` | F2 |
-| 4 | File posted **again** to `POST /v1/analyses` with the confirmations; response is a stream | browser → Vercel → Space | T4, T6, T7 |
+| 1 | Owner picks a bundled sample or drops a file | `web/` | none |
+| 2 | `POST /v1/analyses/inspect`. Server parses, cleans, detects candidates, returns confirmation card. No rows retained. | Space | T2, T4 |
+| 3 | Owner confirms or changes meaning. Client holds the `File` in memory. | `web/` | F2 |
+| 4 | File posted **again** to `POST /v1/analyses` with confirmations. Response streams. | browser → Vercel → Space | T4, T6, T7 |
 | 5 | Server streams `stage` frames while it parses → encodes → trains 5 folds → computes metrics → bootstraps → runs SHAP | Space | T4, T5 |
-| 6 | Terminal `result` frame carries the whole stored payload; client renders the verdict | both | T6 |
-| 7 | Narrative generated (or served from cache) and stored with the result | Space | T9, F10 |
-| 8 | Owner downloads the report (print), the JSON, or a repaired CSV | browser or Space | F6, F7 |
-| 9 | Every later view is a read of the stored payload — no recomputation, no file | anywhere | T3, T9 |
+| 6 | Terminal `result` frame carries the stored payload. Client renders verdict. | both | T6 |
+| 7 | Narrative generated or cached, stored with result | Space | T9, F10 |
+| 8 | Owner downloads report (print), JSON or repaired CSV | browser or Space | F6, F7 |
+| 9 | Later views read the stored payload. No recomputation, no file. | anywhere | T3, T9 |
 
-**Step 2 and step 4 exist separately because of the privacy promise.** The file cannot be parked between confirm and run: parking it means storing it, and the PRD says the rows live only for the duration of a request (PRD §10, F6-AC6). So the file crosses the wire twice. That is the honest price of never keeping it, and it is invisible to the user because the browser still holds the file.
-
-Cost of that choice, stated plainly:
-
-- A 50 MB file is uploaded twice, so the user's effective upload is 100 MB.
-- For files over 10 MB the confirmation screen says so in one line: *"This 34 MB file will be sent again when you run the analysis."*
-- No server memory, no TTL, no orphan cleanup, no state to lose when the Space sleeps.
-
-> **Trade-off:** the file is re-uploaded per analysis and per repair download, so a slow link pays it repeatedly. Caching uploads would weaken the "duration of the request" promise in PRD §10, so it is accepted.
+Steps 2 and 4 split for privacy: parking the file would store it, while PRD §10 and F6-AC6 limit rows to request duration. The browser keeps the `File`, so the user picks once. Costs: 50 MB uploads twice (100 MB). Over 10 MB the screen says *"This 34 MB file will be sent again when you run the analysis."* There is no server memory, TTL, orphan cleanup or sleep-state loss. Repairs re-upload too. Caching would weaken PRD §10.
 
 ---
 
 ## 4. Data access layer (T2)
 
-**Driver.** `psycopg` 3 with binary wheels, plus `psycopg_pool` for a small connection pool (`min_size=1`, `max_size=4`). One process, one pool. The Space's free tier gives 2 vCPU; four connections is already more than we can use.
+`psycopg` 3 binary wheels, `psycopg_pool` (`min_size=1`, `max_size=4`). One process, one pool. 2 vCPU cannot use more.
 
-**No ORM, no query builder.** Every statement is either a named `.sql` file under `backend/app/db/queries/` or a literal query inside a repository function. Parameters are always `%s` placeholders. Identifiers are never interpolated from user input — where a column name must reach SQL (dynamic `ORDER BY`, pivot on a group label), it passes through an allow-list built from the file's own parsed header list.
+No ORM or query builder. Statements are `.sql` files under `backend/app/db/queries/` or literal repository queries, parameters `%s`. Identifiers never interpolate user input. Column names reaching SQL (dynamic `ORDER BY`, pivot on a group label) pass an allow-list from the parsed header list.
 
-**Migrations.** Numbered files, applied in lexical order.
+Migrations: numbered files, lexical order.
 
 ```
 backend/app/db/migrations/
@@ -131,17 +110,17 @@ backend/app/db/migrations/
 | Rule | Detail |
 |---|---|
 | Table of record | `schema_migrations(version text primary key, checksum text not null, applied_at timestamptz not null default now())` |
-| Application | One transaction per file: the DDL and the `schema_migrations` insert commit together, so a half-applied migration is impossible |
-| Concurrency | The runner takes `SELECT pg_advisory_lock(4823017)` before reading state and releases it after, so two container starts cannot race |
-| Checksums | A changed checksum on an already-applied file is a startup failure, not a warning. Editing history is how databases drift. |
-| Down-migrations | **None.** Rollback is a Neon branch restore. Stated here so it reads as a decision, not an oversight. |
-| When it runs | In the container entrypoint, before uvicorn binds the port. A failed migration means the app never accepts traffic. |
+| Application | One transaction per file: DDL and the `schema_migrations` insert commit together, so half-applied migrations are impossible |
+| Concurrency | `SELECT pg_advisory_lock(4823017)` before reading state, released after, so two container starts cannot race |
+| Checksums | A changed checksum on an applied file is a startup failure, not a warning. Editing history drifts databases |
+| Down-migrations | None. Rollback is a Neon branch restore. |
+| When it runs | Container entrypoint, before uvicorn binds the port. A failed migration means no traffic. |
 
-The runner is about thirty lines: connect, lock, `CREATE TABLE IF NOT EXISTS schema_migrations`, read applied versions, sort the directory, apply the missing ones, unlock. Deliberately boring.
+Runner (~30 lines): connect, lock, create `schema_migrations`, read applied versions, sort the directory, apply missing files, unlock.
 
-**Transactions.** One per unit of work, opened with `with conn.transaction():`. A partial write is never left behind — the analysis row and its metric rows are one transaction, and so are the account deletion cascades.
+Transactions use `with conn.transaction():`, and analysis and metric rows commit together, as do deletion cascades.
 
-**Endpoints are synchronous `def`, not `async def`.** FastAPI runs them in its threadpool, which is exactly right for CPU-bound pandas work and blocking psycopg. Mixing async defs with a blocking driver would tie up the event loop and produce a mystery: every request slower than the last. Threadpool capped at 8 workers. Uvicorn runs **one** worker process, because two would halve the memory available to SHAP and complicate the analysis semaphore in §6.
+Endpoints are synchronous `def`: FastAPI's threadpool suits pandas and blocking psycopg, while async defs with a blocking driver stall the loop. Threadpool cap 8. One uvicorn worker: two halve SHAP memory and complicate the §6 semaphore.
 
 ---
 
@@ -151,53 +130,53 @@ The runner is about thirty lines: connect, lock, `CREATE TABLE IF NOT EXISTS sch
 
 | Property | Value |
 |---|---|
-| Token | `secrets.token_urlsafe(32)` — 256 bits, 43 characters |
+| Token | `secrets.token_urlsafe(32)`, 256 bits, 43 characters |
 | Storage | SHA-256 hex digest only. The raw token exists in the cookie and nowhere else |
-| Lookup | Indexed read on `token_hash`; constant-time comparison is unnecessary because we look up by hash, not compare |
-| Cookie | `fl_session`; `HttpOnly`; `Secure`; `SameSite=Lax`; `Path=/`; no `Domain`; 30-day `Max-Age` **[default]** |
-| Creation | New token on every successful login, so a fixed session cannot survive an authentication |
+| Lookup | Indexed read on `token_hash`. Lookup is by hash, so constant-time comparison is unnecessary |
+| Cookie | `fl_session`, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`, 30-day `Max-Age` **[default]** |
+| Creation | New token on every successful login. No fixed session survives authentication |
 | Revocation | `DELETE FROM sessions WHERE token_hash = %s`, immediate, no denylist |
 | Global revocation | Password change deletes every row for that user. Account deletion removes them via the foreign key |
-| Expiry sweep | `DELETE FROM sessions WHERE expires_at < now()` — run at container start and on each login. No cron, no scheduler |
-| Absolute vs idle | Absolute 30 days, no idle timeout. A reporting tool is used in bursts; an idle timeout would just annoy the owner |
+| Expiry sweep | `DELETE FROM sessions WHERE expires_at < now()` at container start and each login. No cron |
+| Absolute vs idle | Absolute 30 days, no idle timeout. Bursty reporting use makes idle expiry annoying |
 
-Why this rather than a JWT: the PRD requires instant revocation three separate times — F7-AC2 (share links), F8-AC2 (password reset), F9-AC1 (account deletion). A stateless token needs a revocation table anyway, so a stateless token here is a denylist with extra steps.
+Instant revocation needed in F7-AC2, F8-AC2 and F9-AC1. A JWT needs a revocation table anyway, a denylist with extra steps.
 
 ### 5.2 Google sign-in
 
-Authorisation-code flow with PKCE, implemented by hand against Google's endpoints — no heavyweight auth library for two redirects.
+Authorisation-code flow with PKCE, hand-rolled. No auth library.
 
-- Scopes: `openid email profile` only. Nothing that needs Google verification.
-- `state` and `code_verifier` live in short-lived `HttpOnly` cookies, single use.
-- No access token, refresh token or `id_token` is retained after the callback. We read `sub`, `email`, `email_verified` and the display name, then forget everything else. There is no offline access, so Google's 7-day refresh-token expiry for unverified apps is irrelevant.
-- Consent screen is published to **In Production**. In Testing mode the 100-user cap and the "unverified app" warning would both appear in a demo.
-- A privacy page reachable without login is required by Google's branding rules and is part of the build, not an afterthought.
+- Scopes `openid email profile`.
+- `state`, `code_verifier`: short-lived `HttpOnly` cookies, single use.
+- Nothing kept after callback except `sub`, `email`, `email_verified`, display name. No offline access, so 7-day refresh-token expiry is moot.
+- Consent screen **In Production**. Testing shows the 100-user cap and "unverified app" warning.
+- Public privacy page required by Google branding.
 
 ### 5.3 Password accounts
 
 | Property | Value |
 |---|---|
-| Hash | **argon2id** via `argon2-cffi`; parameters `time_cost=3, memory_cost=65536, parallelism=1` **[default]** |
-| Fallback | None — argon2id only |
-| Minimum length | 8 characters, plus at least one capital letter, one lowercase letter, one number and one special character; maximum 128 |
-| Not enforced | A common-password blocklist. Length plus argon2 plus the login rate limit in §10 is the better trade; a wordlist is outside the current policy |
-| Comparison | Always performed, even for unknown accounts, against a dummy hash, so response timing does not leak account existence |
+| Hash | **argon2id** via `argon2-cffi`, `time_cost=3, memory_cost=65536, parallelism=1` **[default]** |
+| Fallback | None, argon2id only |
+| Minimum length | 8 characters, with a capital, lowercase, number and special character. Maximum 128 |
+| Not enforced | A common-password blocklist. Length, argon2 and the §10 login limit are the better trade. A wordlist is outside current policy |
+| Comparison | Always runs, even for unknown accounts, against a dummy hash, so timing leaks nothing |
 
 ### 5.4 Password reset over Brevo's HTTPS API
 
-- Request: `POST /v1/auth/reset/request` with an email. Always returns the same generic `202`, whether or not the address exists (F8-AC3).
-- Token: `secrets.token_urlsafe(32)`, SHA-256 stored, **30-minute expiry**, `used_at` set on consumption, invalidated wholesale by a password change (compared against `users.password_changed_at`).
-- Sending: one HTTPS `POST https://api.brevo.com/v3/smtp/email` with the API key in the header, 20-second timeout, one message per request. **No SMTP anywhere** — Spaces block every port except 80, 443 and 8080, so a mail client on port 587 can never work there.
-- Failure policy: log the exception **without the address**, return the same generic success. Never leak failure to the requester.
-- Volume: Brevo's free plan is 300 emails per day and needs no card. The 3-per-hour-per-address limit in §10 sits well under it.
-- Startup check: if `BREVO_API_KEY`/`BREVO_SENDER` are missing in a production environment, **the app refuses to start** (F8-AC6). Failing at the first reset request, silently, is worse.
-- Known cost: the free plan adds a "Sent with Brevo" footer and only sends from a verified sender address. Both are acceptable for a portfolio app and stated in the README.
+- `POST /v1/auth/reset/request` with email. Same generic `202` whether or not the address exists (F8-AC3).
+- Token `secrets.token_urlsafe(32)`, SHA-256 stored, **30-minute expiry**, `used_at` set, invalidated by password change (vs `users.password_changed_at`).
+- One HTTPS `POST https://api.brevo.com/v3/smtp/email`, API key header, 20-second timeout, one message. No SMTP: Spaces open only 80, 443, 8080.
+- Failure logs without the address and returns generic success.
+- Brevo free: 300 emails/day, no card, above the 3/hour/address cap (§10).
+- Missing `BREVO_API_KEY`/`BREVO_SENDER` in production refuses to start (F8-AC6).
+- Free plan adds a "Sent with Brevo" footer, needs a verified sender. Accepted, in README.
 
 ### 5.5 Share links
 
-- Token `secrets.token_urlsafe(32)`, SHA-256 stored, no expiry by default (PRD F7).
-- Revocation is a `DELETE`; the next request for that token returns `404`, not `403` — an attacker learns nothing about whether it ever existed.
-- The share lookup path can only ever load the stored analysis payload. There is no code path from a share token to row data, because row data does not exist anywhere.
+- Token `secrets.token_urlsafe(32)`, SHA-256 stored, no default expiry (PRD F7).
+- Revocation is `DELETE`. The next request returns `404`, not `403`.
+- Share lookup loads only the stored payload, never row data.
 
 ---
 
@@ -205,103 +184,101 @@ Authorisation-code flow with PKCE, implemented by hand against Google's endpoint
 
 ### 6.1 Stages and budget
 
-Budget is **55 seconds** wall clock, chosen to expire before any proxy in the chain gives up. The engine checks a monotonic deadline between stages and inside the CV, bootstrap, stress, influence and sensitivity loops. When it is exceeded the run terminates with an `analysis_budget_exceeded` problem whose `detail` tells the user to sample the file: a `504` JSON response when streaming is off, or a terminal `error` frame carrying the same problem when streaming is on. A late result is not saved.
+**55 seconds** wall clock, under any proxy timeout. A monotonic deadline is checked between stages and inside CV, bootstrap, stress, influence and sensitivity loops. Over budget: `analysis_budget_exceeded` with user-facing `detail`. That is a `504` JSON without streaming, or a terminal `error` frame with it. Late results are discarded.
 
-| # | Stage | Frame name | Soft deadline | What happens |
+| # | Stage | Frame | Soft deadline | What happens |
 |---|---|---|---|---|
 | 1 | Read and parse | `parsing` | 8 s | Delimiter/encoding detection, XLSX sheet read, size and shape guards |
-| 2 | Clean and encode | `cleaning` | 10 s | Drop empty columns and exact duplicates, fill blanks, band age, encode categoricals, choose the positive label |
-| 3 | Train | `training` | 25 s | 5-fold stratified CV, one logistic regression per fold, out-of-fold predictions assembled |
-| 4 | Measure | `measuring` | 35 s | C1–C5, per-group table, 1,000-resample bootstrap, association/proxy scan |
-| 5 | Influence | `influence` | 45 s | SHAP mean-absolute on at most 500 sampled rows; failure is non-fatal |
+| 2 | Clean and encode | `cleaning` | 10 s | Drop empty columns and exact duplicates, fill blanks, band age, encode categoricals, choose positive label |
+| 3 | Train | `training` | 25 s | 5-fold stratified CV, one logistic regression per fold, out-of-fold predictions |
+| 4 | Measure | `measuring` | 35 s | C1-C5, per-group table, 1,000-resample bootstrap, association/proxy scan |
+| 5 | Influence | `influence` | 45 s | SHAP mean-absolute on at most 500 sampled rows. Failure is non-fatal |
 | 6 | Save | `saving` | 52 s | One transaction: analysis row, metric rows, thresholds, model card |
-| 7 | Narration | — | 55 s | Served from cache if present; otherwise requested and stored. Template if providers fail |
+| 7 | Narration | none | 55 s | Cache if present, else request and store. Template if providers fail |
 
-Deficiencies are non-fatal by design: a slow SHAP run marks the technical view's influence section unavailable (F3-AC5) rather than failing the analysis, and a failed LLM call falls through to the template (F4-AC4).
+Slow SHAP leaves the influence section unavailable (F3-AC5). Failed LLM calls use the template (F4-AC4).
 
-Verdict stress and definition sensitivity run inside the measure/analyse work before the raw frame is released, using the same seed and folds. They are deterministic and bounded so they do not change the 55 s wall-clock budget: stress reuses the 1,000 bootstrap draws in memory, and definition sensitivity runs at most two in-memory variants, skipped deterministically above 20,000 analysed rows (one 50,000-row engine pass measured ~12 s locally, so two extra variants would threaten F3-AC6). A failed variant is caught, logged, and omitted; the primary verdict is unchanged.
+Verdict stress and definition sensitivity run inside measure/analyse before the raw frame is released, same seed and folds. Stress reuses the 1,000 bootstrap draws in memory. Sensitivity runs at most two in-memory variants, skipped above 20,000 rows (a 50,000-row pass took ~12 s locally, and two extras would threaten F3-AC6). Failed variants are logged and omitted. The primary verdict stands.
 
 ### 6.2 Determinism
 
-Same file plus same confirmations must produce byte-identical numbers (F3-AC1). The mechanism:
+Same file and confirmations give byte-identical numbers (F3-AC1):
 
 ```
 seed = int.from_bytes(sha256(normalise(file_bytes) + canonical_json(confirmations)).digest()[:4], "big")
 ```
 
-`normalise` strips a leading UTF-8 BOM, normalises line endings to LF and NFC-normalises UTF-8 text, so the same CSV hashes the same on every OS and with or without a BOM. Parsing strips the BOM too, so the seed, stress and verdict are identical either way. That seed drives the fold splitter, the bootstrap resampler and the SHAP row sample. No `random`, no clock, no environment-dependent ordering - group labels are sorted, the fold splitter is given a fixed seed, and the bootstrap uses a `numpy.random.Generator(PCG64(seed))`.
+`normalise` strips a leading UTF-8 BOM, converts line endings to LF and NFC-normalises text, so hashes match across OS and BOM. Parsing strips the BOM too. The seed drives fold splitter, bootstrap resampler and SHAP row sample. No `random`, clock or environment ordering: sorted group labels, fixed splitter seed, `numpy.random.Generator(PCG64(seed))`.
 
-Default positive label: a clear semantic positive (`yes`, `true`, `approved`, `awarded`, `shortlisted`, `accepted`, `selected`, `admitted`, `positive`, `success`, `succeeded`, `passed`, `pass`, `hired`, `eligible`, `win`, `won`, `1`) wins when present; otherwise the most frequent value excluding `unknown`, with lexicographic tie-break. The user can always change it on the card. Age banding is offered on numeric demographic columns but is not forced by default; the user opts in with the checkbox.
+Default positive: semantic positives (`yes`, `true`, `approved`, `awarded`, `shortlisted`, `accepted`, `selected`, `admitted`, `positive`, `success`, `succeeded`, `passed`, `pass`, `hired`, `eligible`, `win`, `won`, `1`) win if present, else the most frequent value excluding `unknown`, lexicographic tie-break. Editable on the card. Numeric demographic age banding is opt-in.
 
-The model card stores `engine_version` (a constant bumped whenever the maths changes), so a golden test failure can distinguish "we broke the maths" from "we intentionally changed it".
+`engine_version` on the model card bumps whenever the maths changes, so golden failures distinguish bugs from intended changes.
 
 ### 6.3 The model
 
 | Property | Choice | Why |
 |---|---|---|
-| Algorithm | `LogisticRegression(max_iter=1000)` | Interpretable, fast on 50k rows, and its coefficients give the reviewer a sanity check against SHAP |
-| Preprocessing | One-hot for categoricals (`handle_unknown="ignore"`), standard scaling for numerics | Deterministic, no leakage; fitted inside each fold |
-| Sensitive column | **Kept as a feature** | The question is what this data teaches a model, not what a model learns with demographics removed (PRD F3) |
-| Validation | `StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)` | Every reported model metric comes from a row the model never saw (F3-AC2) |
-| Reported accuracy | Out-of-fold only | In-sample accuracy is the single most misleading number a fairness report could show |
+| Algorithm | `LogisticRegression(max_iter=1000)` | Interpretable, fast on 50k rows, coefficients sanity-check SHAP |
+| Preprocessing | One-hot for categoricals (`handle_unknown="ignore"`), standard scaling for numerics | Deterministic, no leakage, fitted inside each fold |
+| Sensitive column | **Kept as a feature** | What this data teaches a model, not what a model learns without demographics (PRD F3) |
+| Validation | `StratifiedKFold(n_splits=5, shuffle=True, random_state=seed)` | Every reported model metric comes from an unseen row (F3-AC2) |
+| Reported accuracy | Out-of-fold only | In-sample accuracy misleads most in fairness reporting |
 
 ### 6.4 Metrics and intervals
 
 | Quantity | Implementation | Notes |
 |---|---|---|
-| Selection rate per group | `fairlearn.metrics.selection_rate` | Historical, and model (from OOF predictions) |
-| Parity ratio / difference | Derived from selection rates | Ratio for the check, difference for the amplification comparison |
-| Equal opportunity | `fairlearn.metrics.equalized_odds_difference`-family, TPR gap computed explicitly per group | Reported as `max(TPR) − min(TPR)` |
-| Confidence intervals | **Written here:** 1,000 resamples of rows with replacement, recompute per-group rates and the ratio, take the 2.5th and 97.5th percentiles | About forty lines of numpy. Bootstrap libraries pull in more than they save, and this one is worth owning |
-| Inconclusive triggers | Per PRD §8.4: any group < 30 rows, CI half-width > 0.10, no positives, no negatives | Reasons are enumerated strings, not prose, so the UI can translate them. A one-group demographic is refused at confirmation, not reported as Inconclusive |
+| Selection rate per group | `fairlearn.metrics.selection_rate` | Historical, and model (OOF predictions) |
+| Parity ratio / difference | Derived from selection rates | Ratio for the check, difference for amplification comparison |
+| Equal opportunity | `fairlearn.metrics.equalized_odds_difference`-family, TPR gap explicit per group | Reported as `max(TPR) − min(TPR)` |
+| Confidence intervals | 1,000 row resamples with replacement, recompute per-group rates and ratio, take 2.5th and 97.5th percentiles | ~40 lines of numpy. Libraries pull in more than they save |
+| Inconclusive triggers | Per PRD §8.4: any group < 30 rows, CI half-width > 0.10, no positives, no negatives | Enumerated strings for UI translation. One-group demographics are refused at confirmation |
 | Feature influence | `shap.LinearExplainer` on the OOF-trained fold-agnostic model, mean absolute value, top 15 features | Sampled to 500 rows for speed |
-| Proxy detection | Cramér's V for categorical pairs, absolute point-biserial for numeric | Top three by association with the sensitive column become the default flagged correlates in F6 |
+| Proxy detection | Cramér's V for categorical pairs, absolute point-biserial for numeric | Top three associated with the sensitive column become default flagged correlates in F6 |
 
-Bootstrap and SHAP both run only when the row counts make them meaningful; a check already flagged Inconclusive for `Group too small` skips its resampling rather than producing a number nobody should read.
+Bootstrap and SHAP skip when row counts make them meaningless. A check already Inconclusive for `Group too small` skips resampling.
 
 ### 6.5 Memory and concurrency
 
-Measured on the free host for the largest accepted file shape, 50,000 rows × 60 columns with mixed types: 5.4 s cold and 5.56 s warm, inside the 20 s warm target and 55 s budget.
+Free-host measurement at 50,000 rows × 60 mixed-type columns: 5.4 s cold, 5.56 s warm, inside the 20 s target and 55 s budget.
 
 | Step | Approximate peak |
 |---|---|
-| pandas frame, parsed | 300–600 MB (object dtype dominates) |
-| One-hot expansion (capped at 200 total columns; rare categories grouped) | ×2–3 |
+| pandas frame, parsed | 300-600 MB (object dtype dominates) |
+| One-hot expansion (cap 200 total columns, rare categories grouped) | ×2-3 |
 | Logistic regression × 5 folds | a few hundred MB |
 | SHAP on 500 rows | under 100 MB |
-| **Realistic peak** | **~1.5–2.5 GB** |
+| **Realistic peak** | **~1.5-2.5 GB** |
 
-Against 16 GB that is comfortable, but the guard matters because two concurrent 50k analyses plus a cold SHAP run is how a free host dies. An `asyncio`/threading **semaphore of 2** concurrent analyses per process; the third request is not queued indefinitely — it returns `429 rate_limited` with `Retry-After: 10`. One worker process means the semaphore is the true global limit.
-
-One-hot expansion cap: columns with more than 30 distinct values are grouped into `other` for all but the 30 most frequent. Without this a high-cardinality ID column silently explodes the matrix.
+Two concurrent 50k analyses plus cold SHAP kills a free host. Semaphore of 2 analyses per process. A third returns `429 rate_limited` with `Retry-After: 10`. One worker makes it global. One-hot cap: >30 distinct values group into `other` for all but the 30 most frequent.
 
 ### 6.6 Repairs
 
-Three strategies, all evaluated under the **same fold assignment and seed** as the original (F6-AC2), so the comparison is like-for-like.
+All three use the **same fold assignment and seed** (F6-AC2).
 
 | Strategy | Mechanism | Output shape |
 |---|---|---|
 | Reweigh | `instance_weight = P(group)·P(outcome) / P(group, outcome)` per cell | Same rows, one extra column |
-| Resample | Duplicate or drop rows to reach the expected cell counts under independence; hard cap at 3× the input rows | Same columns, different row count |
+| Resample | Duplicate or drop rows to expected cell counts under independence, hard cap 3× input rows | Same columns, different row count |
 | Drop and re-check | Remove the sensitive column plus user-selected flagged correlates, then retrain | Fewer columns |
 
-Every strategy is regenerated on demand from the re-uploaded file, never stored. Because the pipeline is deterministic, regenerating for a download produces the same bytes that were measured - which is what makes F6-AC7 (same hash twice) true rather than hopeful.
+Regenerated on demand from the re-uploaded file, never stored. Determinism yields the measured bytes (F6-AC7).
 
 ### 6.7 Stress tests (F13)
 
-Both blocks are computed once during the primary run and stored inside `analyses.result` (jsonb). No migration is needed, repaired child payloads set both to `null`, and pre-F13 stored analyses simply omit them.
+Stored in `analyses.result` (jsonb) from the primary run, no migration. Repaired children set both `null`, and pre-F13 analyses omit them.
 
 | Block | Implementation | Notes |
 |---|---|---|
-| Verdict stability | 1,000 bootstrap resamples drawn with the same `default_rng(seed)` and row indices as the C1 interval bootstrap | Per resample, recompute group counts, historical/model positive rates, parity ratios, amplification and TPR gap; re-apply C1-C5 thresholds and the 30-row / C5 100-row rules. C5 interval-width rules are held at their primary values and stated in `stress.method`; that is the one deliberate assumption |
-| Threshold margins | Per check, absolute distance from the reported value to the nearest threshold line of its current state | Metric margins are rounded to 3 decimals; C5 can instead report a `kind: "rows"` shortfall to 100 rows when its interval already meets 0.05. `closest_check` is chosen only among metric margins so units are never mixed; C5 `group_too_small` has no numeric margin |
-| Add-only flip distance | C1: for each lower-rate group, minimal integer `k` solving `(p+k)/(n+k) >= ratio_threshold * max_rate`, computed as `ceil((target_rate*n - p)/(1 - target_rate) - 1e-9)`; report fail-to-Warn and fail-to-Pass targets (or Warn-to-Pass) and per-group rows | Highest-rate groups stay unchanged, so `max_rate` is invariant. C2-C4 have proximity only, no row counts. C5 reports exact per-group shortfall to 100 rows plus the half-width condition |
-| Definition variants | At most two, deterministic order: alternative positive labels on multi-value outcomes (excluding the primary positive, most frequent first, lexicographic tie-break), then 20-year age bands if primary age banding is applied and the cap is not reached | Alternative labels only exist when the outcome has more than two distinct values; bundled samples are binary. `AGE_BAND_WIDTH` defaults to 10; the variant passes a wider width |
-| Variant execution | Re-entrant `engine.run(..., frame=base_frame, seed_override=parent_seed, with_influence=False, with_stress=False, with_sensitivity=False, age_band_width=...)`; engine copies its frame before mutating it | Same seed means the same folds; no SHAP or recursive stress work; raw rows stay in memory and are never serialised. `definition_sensitivity` stores only labels, definitions, verdicts, changed checks and server copy |
-| Skip / fallback | No variants -> `status: "no_variants"`; analysed rows over `SENSITIVITY_MAX_ROWS` (20,000) -> `status: "skipped", reason: "file_too_large"`; every variant fails -> `status: "skipped", reason: "unavailable"` | Row-count rule, never wall-clock, so stored and fresh payloads stay identical. The skip note is server-authored |
-| Repairs | `repairs._run` calls `engine.run(..., with_stress=False, with_sensitivity=False)` | A repair's job is comparison; stress on a repaired dataset would add cost and confuse the parent/child report |
+| Verdict stability | 1,000 bootstrap resamples with the same `default_rng(seed)` and row indices as the C1 interval bootstrap | Per resample: recompute group counts, historical/model positive rates, parity ratios, amplification, TPR gap. Re-apply C1-C5 thresholds and the 30-row / C5 100-row rules. C5 interval-width rules use primary values, stated in `stress.method`. The one deliberate assumption |
+| Threshold margins | Per check, absolute distance from reported value to the nearest threshold line of its current state | Metric margins rounded to 3 decimals. C5 may report a `kind: "rows"` shortfall to 100 rows when its interval meets 0.05. `closest_check` drawn only from metric margins, so units never mix. C5 `group_too_small` has no numeric margin |
+| Add-only flip distance | C1: per lower-rate group, minimal integer `k` solving `(p+k)/(n+k) >= ratio_threshold * max_rate`, as `ceil((target_rate*n - p)/(1 - target_rate) - 1e-9)`. Report fail-to-Warn and fail-to-Pass targets (or Warn-to-Pass) and per-group rows | Highest-rate groups stay unchanged, so `max_rate` is invariant. C2-C4 have proximity only, no row counts. C5 reports exact per-group shortfall to 100 rows plus the half-width condition |
+| Definition variants | At most two, deterministic order: alternative positive labels on multi-value outcomes (excluding primary positive, most frequent first, lexicographic tie-break), then 20-year age bands if primary age banding applies and the cap is not reached | Alternative labels only for outcomes with >2 distinct values. Bundled samples are binary. `AGE_BAND_WIDTH` defaults to 10, and the variant passes a wider width |
+| Variant execution | Re-entrant `engine.run(..., frame=base_frame, seed_override=parent_seed, with_influence=False, with_stress=False, with_sensitivity=False, age_band_width=...)`. Engine copies its frame before mutating | Same seed, same folds. No SHAP or recursive stress. Raw rows stay in memory, never serialised. `definition_sensitivity` stores only labels, definitions, verdicts, changed checks and server copy |
+| Skip / fallback | No variants -> `status: "no_variants"`. Analysed rows over `SENSITIVITY_MAX_ROWS` (20,000) -> `status: "skipped", reason: "file_too_large"`. All variants fail -> `status: "skipped", reason: "unavailable"` | Row-count rule, never wall clock, so stored and fresh payloads match. Skip note is server-authored |
+| Repairs | `repairs._run` calls `engine.run(..., with_stress=False, with_sensitivity=False)` | A repair's job is comparison. Stress on a repaired dataset adds cost and muddles the parent/child report |
 
-Copy for every stress and sensitivity sentence lives in `backend/app/core/report_text.py` (`STRESS_METHOD`, `STRESS_GUARDRAIL`, `STRESS_ASSUMPTION`, `SENSITIVITY_NOTE`, `SENSITIVITY_CALLOUT`, `SENSITIVITY_SKIPPED`, plus the sentence helpers). The client renders them verbatim, preserving F4-AC6.
+Copy in `backend/app/core/report_text.py` (`STRESS_METHOD`, `STRESS_GUARDRAIL`, `STRESS_ASSUMPTION`, `SENSITIVITY_NOTE`, `SENSITIVITY_CALLOUT`, `SENSITIVITY_SKIPPED`, helpers) renders verbatim (F4-AC6).
 
 ---
 
@@ -309,9 +286,7 @@ Copy for every stress and sensitivity sentence lives in `backend/app/core/report
 
 ### 7.1 Why not SSE, and why not a job table
 
-`EventSource` can only issue GET requests and cannot carry a file, so it is unusable here. That leaves us free to pick a simpler wire format than SSE's framing: **newline-delimited JSON over a normal `fetch` response body**, `Content-Type: application/x-ndjson`. Each line is one complete JSON object, which means the client parser is a string split and a `JSON.parse` — no event-type/reconnection machinery to implement, because we are not implementing reconnection.
-
-No job table, no status column, no worker. The work happens inside the request that the user is waiting on, so a host restart cannot strand anything. The cost is that a page refresh cancels the run — acceptable for a ten-second operation, and the alternative (resumable jobs) is a bigger product than this one.
+`EventSource` is GET-only and cannot carry a file. Format: **newline-delimited JSON over a normal `fetch` body**, `Content-Type: application/x-ndjson`, one object per line parsed by split and `JSON.parse`. No event types, reconnection, job table, status column or worker: work runs in the request, so restarts strand nothing. Refresh cancels the run. That is fine for ten seconds. Resumable jobs would be a bigger product.
 
 ### 7.2 Frames
 
@@ -323,25 +298,21 @@ No job table, no status column, no worker. The work happens inside the request t
 {"event":"error","problem":{ /* RFC 9457, identical to any JSON error body */ }}
 ```
 
-Rules the client can rely on:
-
 1. Frames arrive in order.
-2. **Exactly one terminal frame** — `result` or `error` — and nothing follows it.
-3. An unknown `event` is ignored, not thrown. This is how a server-side addition ships without a coordinated frontend release.
-4. `stage` frames are advisory. The client must render a complete verdict from `result` alone, so no state lives in the progress list.
+2. **Exactly one terminal frame**, `result` or `error`, and nothing follows.
+3. Unknown `event` values are ignored, so a server addition ships without a coordinated frontend release.
+4. `stage` frames are advisory. Complete verdicts render from `result` alone.
 
 ### 7.3 Errors after HTTP 200
 
-Once the first frame is flushed the status code is fixed, so a failure discovered at stage 4 cannot be a 500. It is a terminal `error` frame carrying the **same problem object** used for ordinary responses. One error schema, two delivery paths — the frontend has one error component, not two.
-
-Client obligation: if the stream ends without a terminal frame, treat it as `internal_error` and offer a retry. A dead socket must not look like a slow analysis forever.
+After the first frame, status is fixed, so a later failure is a terminal `error` frame with the **same problem object**, not a 500. One schema, two paths, one error component. A stream ending without a terminal frame becomes `internal_error`, retry offered.
 
 ### 7.4 The proxy question, settled by measurement
 
-Vercel's rewrite proxies the request to the Space. The deployed rewrite streams NDJSON unbuffered: a 20,000-row analysis delivered six stage frames plus the result, spread over 3.0 s.
+The deployed Vercel rewrite streams NDJSON unbuffered: a 20,000-row analysis delivered six stage frames plus result in 3.0 s.
 
-- `STREAMING_ENABLED=0` exists as an emergency server switch only; the client consumes NDJSON. **The verdict is unaffected** if streaming is disabled - only the progress display is lost.
-- **Rejected fallback:** calling the Space directly from the browser. It would need `SameSite=None` cookies, which Safari and Firefox block by default; hiring a whole auth complication to keep a progress bar is a bad trade.
+- `STREAMING_ENABLED=0` is emergency-only. Clients consume NDJSON. **The verdict is unaffected**. Only progress is lost.
+- **Rejected fallback:** direct browser calls need `SameSite=None`, blocked by Safari and Firefox. Bad trade for a progress bar.
 
 ---
 
@@ -349,39 +320,39 @@ Vercel's rewrite proxies the request to the Space. The deployed rewrite streams 
 
 ### 8.1 Shape
 
-Resource-oriented, versioned, under `/v1`. FastAPI generates OpenAPI 3.1 at `/docs` and `/openapi.json`; that document is the contract the frontend client is generated from (§9.3).
+Resource-oriented, versioned under `/v1`. FastAPI generates OpenAPI 3.1 at `/docs` and `/openapi.json`, the contract for the generated frontend client (§9.3).
 
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
-| `GET` | `/v1/health` | none | Liveness plus a `SELECT 1` so the keep-alive warms Neon too |
-| `GET` | `/v1/samples` | none | The three bundled datasets and what each demonstrates |
-| `POST` | `/v1/analyses/inspect` | none¹ | Multipart file (+ optional `outcome`, `group`, `positive`, `sample`) → cleaned shape, detected card, warnings, column summary. Retains nothing |
+| `GET` | `/v1/health` | none | Liveness plus `SELECT 1`, warming Neon for keep-alive |
+| `GET` | `/v1/samples` | none | The three bundled datasets and what each shows |
+| `POST` | `/v1/analyses/inspect` | none¹ | Multipart file (+ optional `outcome`, `group`, `positive`, `sample`) → shape, detected card, warnings, column summary. Retains nothing |
 | `POST` | `/v1/analyses` | none¹ | Multipart file + confirmations → **NDJSON stream** |
 | `GET` | `/v1/analyses` | user | History, paginated |
-| `GET` | `/v1/analyses/{id}` | user, share, or ephemeral run id | Stored payload, or the in-process payload for an anonymous sample run |
-| `DELETE` | `/v1/analyses/{id}` | user | Deletes the analysis, its metrics, narrative, chat and shares |
+| `GET` | `/v1/analyses/{id}` | user, share, or ephemeral run id | Stored payload, or in-process payload for an anonymous sample run |
+| `DELETE` | `/v1/analyses/{id}` | user | Deletes analysis, metrics, narrative, chat, shares |
 | `POST` | `/v1/analyses/{id}/repairs` | user or ephemeral run id | Multipart file + confirmations, or no file for a sample → comparison of all three strategies (JSON) |
 | `POST` | `/v1/analyses/{id}/repairs/{strategy}/dataset` | user or ephemeral run id | Multipart file + confirmations, or no file for a sample → repaired CSV stream |
-| `POST` | `/v1/analyses/{id}/chat` | user or share | One grounded question → one answer. An owner's turn is stored; a share viewer's is not |
-| `POST` | `/v1/analyses/{id}/shares` | user | Create a share token |
+| `POST` | `/v1/analyses/{id}/chat` | user or share | One grounded question → one answer. Owner turns stored, not viewer turns |
+| `POST` | `/v1/analyses/{id}/shares` | user | Create share token |
 | `DELETE` | `/v1/shares/{token}` | user | Revoke |
 | `GET` | `/v1/shared/{token}` | token | Read-only report payload, aggregates only |
 | `POST` | `/v1/auth/signup` | none | Email + password |
 | `POST` | `/v1/auth/login` | none | Email + password |
-| `POST` | `/v1/auth/logout` | user | Deletes the session row |
+| `POST` | `/v1/auth/logout` | user | Deletes session row |
 | `GET` | `/v1/auth/google/start` | none | 302 to Google with PKCE |
-| `GET` | `/v1/auth/google/callback` | none | 302 back, sets the cookie |
+| `GET` | `/v1/auth/google/callback` | none | 302 back, sets cookie |
 | `POST` | `/v1/auth/reset/request` | none | Generic 202, always |
 | `POST` | `/v1/auth/reset/confirm` | none | Token + new password |
-| `GET` | `/v1/me` | user | Identity, for the header |
+| `GET` | `/v1/me` | user | Identity for the header |
 
-¹ Sample runs need no account. An anonymous sample run writes nothing: its result lives in a short-lived in-process cache keyed by the run id and expires within 30 minutes or on restart. A signed-in sample run is stored like any other analysis. Own file uploads require a session (PRD Q10, the half wall). The endpoint returns `401` for an anonymous upload rather than silently degrading, so the UI can prompt sign-in precisely. Inspect itself needs no session, so the bundled-sample flow can prefill the card before sign-in; the anonymous upload wall is enforced on `POST /v1/analyses`. When detection fails, inspect returns a `422` problem with `columns`, `nunique` and `column_values` extras so the UI can offer manual mapping; passing explicit `outcome`/`group`/`positive` retries with those choices. Passing `sample=true` accepts a file over 100,000 rows for the offered 50,000-row sample.
+¹ Sample runs need no account. Anonymous sample runs write nothing: results live in an in-process cache keyed by run id, expiring within 30 minutes or on restart. Signed-in sample runs store normally. Own uploads need a session (PRD Q10, the half wall). Anonymous upload returns `401` so the UI can prompt sign-in. Inspect needs no session, so bundled-sample flow prefills the card before sign-in. The wall is enforced on `POST /v1/analyses`. Detection failure returns `422` with `columns`, `nunique` and `column_values` for manual mapping. Explicit `outcome`/`group`/`positive` retries. `sample=true` accepts over 100,000 rows for the offered 50,000-row sample.
 
-**Why repair downloads take the file again:** the repaired CSV is rebuilt from the original rows, which we no longer have. Re-uploading is the cost of the no-retention promise, and it is deterministic, so the file the user receives is the one that was measured. A bundled sample is the one exception: the server already has that CSV by `sample_slug`, so no upload is requested and the no-retention promise is untouched.
+**Why repair downloads re-upload:** the repaired CSV rebuilds from original rows we no longer keep, the cost of no-retention. Bundled samples are the exception: the server has the CSV by `sample_slug`, so no upload is needed.
 
-### 8.2 Errors — RFC 9457
+### 8.2 Errors (RFC 9457)
 
-Every failure, in a response body or a terminal stream frame, is the same object:
+Every failure, in a response or terminal stream frame, is the same object:
 
 ```json
 {
@@ -396,34 +367,34 @@ Every failure, in a response body or a terminal stream frame, is the same object
 }
 ```
 
-`type` uses a `urn:fairlens:error:*` identifier rather than an `https://` URL, because there is no public site to host the documentation at and a dead link is worse than an opaque-but-honest URN.
+`type` uses `urn:fairlens:error:*`: no public docs site exists, and a dead link is worse than an honest URN.
 
 | `type` suffix | Status | When |
 |---|---|---|
-| `validation_error` | 422 | Shape or type problem; `fields` names the offending inputs |
+| `validation_error` | 422 | Shape or type problem. `fields` names offending inputs |
 | `unsupported_file` | 415 | Not CSV/XLSX, or not tabular |
 | `file_too_large` | 413 | Over 50 MB, detected from `Content-Length` before reading |
 | `too_many_rows` | 422 | Over 100,000 rows after parsing |
 | `too_few_rows` | 422 | Under 50 rows or under 2 usable columns, before or after cleaning |
-| `ambiguous_confirmation` | 422 | Outcome and demographic the same column, single-value column, more than 10 groups, fewer than 5 rows of either outcome, blank or missing positive value, zero-row positive cell, malformed confirmation payload |
-| `sampling_required` | 422 | Over 50,000 rows and no sampling choice supplied |
-| `repair_file_required` | 422 | A stored analysis repair without re-uploading the file |
+| `ambiguous_confirmation` | 422 | Outcome and demographic same column, single-value column, >10 groups, <5 rows of either outcome, blank or missing positive value, zero-row positive cell, malformed confirmation payload |
+| `sampling_required` | 422 | Over 50,000 rows with no sampling choice |
+| `repair_file_required` | 422 | Stored analysis repair without re-uploading the file |
 | `file_mismatch` | 422 | Re-uploaded file SHA-256 differs from the analysed file |
 | `analysis_budget_exceeded` | 504 | The 55-second budget elapsed |
 | `unauthenticated` | 401 | No valid session |
-| `invalid_credentials` | 401 | Wrong password, or unknown email — indistinguishable |
-| `forbidden` | 403 | A resource belonging to another user |
+| `invalid_credentials` | 401 | Wrong password or unknown email, indistinguishable |
+| `forbidden` | 403 | Resource belonging to another user |
 | `not_found` | 404 | Including revoked share tokens |
 | `rate_limited` | 429 | With `retry_after` |
 | `conflict` | 409 | Duplicate email at signup |
-| `provider_unavailable` | 503 | Both LLM providers failed and the template is being used — emitted as a warning field, not a hard failure |
+| `provider_unavailable` | 503 | Both LLM providers failed, template used. Warning field, not hard failure |
 | `internal_error` | 500 | Anything unhandled |
 
-Every error body is a top-level problem object with `type`, `title`, `status`, `detail`, `instance`, `code` and `fields`; there is no `{"detail": {...}}` wrapper. Extra keys are allowed per error (`retry_after`, `sample_offer`, `columns`, `nunique`, `column_values`). Unknown columns are a `validation_error` with `fields` naming the input; same-column, single-value, blank or non-existent positive labels are `ambiguous_confirmation` with `fields` naming the offending input. `detail` is written for the user reading it, in the PRD's voice. No stack traces, no exception class names, no SQL (PRD F1-AC6). The correlation id is in a header, not in `detail`.
+Every error body is a top-level object with `type`, `title`, `status`, `detail`, `instance`, `code` and `fields`, no `{"detail": {...}}` wrapper. Extra keys allowed (`retry_after`, `sample_offer`, `columns`, `nunique`, `column_values`). Unknown columns are `validation_error`. Same-column, single-value, blank or missing positive labels are `ambiguous_confirmation`. Both name the input in `fields`. `detail` speaks in the PRD's voice: no stack traces, exception class names or SQL (PRD F1-AC6). Correlation id is a header, not `detail`.
 
 ### 8.3 Versioning policy
 
-`/v1` is **additive only**. New fields, new endpoints and new optional request keys are allowed. Removing a field, renaming one, changing a type or changing a default behaviour requires `/v2`, and `/v1` is deleted the day `/v2` ships — there is one consumer, so a deprecation window would be ceremony.
+`/v1` is additive only: new fields, endpoints and optional request keys allowed. Removing or renaming a field, changing a type or default requires `/v2`, and `/v1` is deleted the day `/v2` ships. One consumer, no deprecation window.
 
 ---
 
@@ -431,15 +402,7 @@ Every error body is a top-level problem object with `type`, `title`, `status`, `
 
 ### 9.1 The same-origin proxy, and why it is not optional
 
-`next.config.mjs` rewrites `/api/:path*` to `${API_ORIGIN}/:path*`. The browser therefore only ever sees one origin:
-
-- Cookies are **first-party**, so `SameSite=Lax` works and Safari/Firefox third-party cookie blocking never applies.
-- No CORS preflight, no `Access-Control-Allow-Credentials`, no origin allow-list.
-- No CSRF token. The combination of `SameSite=Lax`, a same-origin-only client, and no state-changing `GET` closes the class; a token would be a fourth mechanism guarding a door that is already shut.
-
-A full cross-origin design would require `SameSite=None` — which those browsers block by default — making login silently fail for a subset of users. That is the single strongest argument for the proxy.
-
-**Request-body size was measured, not assumed:** Vercel documents a 4.5 MB limit for Functions, but the rewrite is handled by the edge proxy. A 62,914,560-byte body reached the Space through the rewrite as the same byte count, so the 50 MB upload cap is carried without a direct-to-Space ticket fallback.
+`next.config.mjs` rewrites `/api/:path*` to `${API_ORIGIN}/:path*`. First-party cookies keep `SameSite=Lax` working and avoid Safari/Firefox third-party blocking. No CORS preflight, credentials header or origin allow-list. No CSRF token: `SameSite=Lax`, a same-origin client and no state-changing `GET` close the class. Cross-origin needs `SameSite=None`, blocked by default, breaking login for some. **Request-body measurement:** Vercel documents a 4.5 MB Functions limit, but the edge proxy handles the rewrite. A 62,914,560-byte body arrived with the same byte count, so the 50 MB cap needs no direct-to-Space fallback.
 
 ### 9.2 Routes
 
@@ -454,17 +417,17 @@ web/app/
   privacy/page.tsx
 ```
 
-- **Server components** render the shell, layout, static copy and the landing page. No secret ever reaches a client component; the API origin is used only by the rewrite.
-- **Client components** own anything live: the dropzone, the confirmation card, the stream reader, the charts, the chat, the repair table.
-- **Authed data is fetched client-side** with `credentials: "include"` against `/api/v1/...`. Server-side fetching would put the session cookie on the Vercel side of the proxy for no benefit, and would defeat the streaming path.
+- **Server components** render shell, layout, static copy, landing page. No secret reaches a client component. Only the rewrite uses `API_ORIGIN`.
+- **Client components** own live parts: dropzone, confirmation card, stream reader, charts, chat, repair table.
+- **Authed data fetches client-side** with `credentials: "include"` against `/api/v1/...`. Server-side fetching would put the session cookie on Vercel's side and defeat streaming.
 
 ### 9.3 The generated client is the contract test
 
-`openapi-typescript` generates `web/lib/api-types.ts` from the committed `backend/openapi.json`.
+`openapi-typescript` generates `web/lib/api-types.ts` from committed `backend/openapi.json`.
 
-- CI regenerates and runs `git diff --exit-code`. A backend change that is not reflected in the committed schema fails the build — which is exactly the drift the PRD's traceability claim depends on.
-- The fetch wrapper is about sixty lines around `fetch`: base path, JSON encoding, problem+json parsing into one `ApiError` class, and `credentials: "include"`.
-- No React Query, no SWR **[default]**. There are six fetches in this app and one stream; a caching library would add a state model bigger than the app's. Plain `useEffect` plus a small `useAnalysisStream` hook.
+- CI regenerates and runs `git diff --exit-code`. A backend change missing from the committed schema fails the build, catching drift the traceability claim relies on.
+- Fetch wrapper (~60 lines): base path, JSON encoding, problem+json parsing into one `ApiError` class, `credentials: "include"`.
+- No React Query, no SWR **[default]**. Plain `useEffect` plus a small `useAnalysisStream` hook.
 
 ### 9.4 Streaming reader
 
@@ -485,11 +448,11 @@ for (;;) {
 }
 ```
 
-Plus: `AbortController` on unmount (a navigation cancels the run, as §7.1 says), and the "ended without terminal frame" rule from §7.3.
+Plus `AbortController` on unmount (navigation cancels the run, §7.1), and the §7.3 no-terminal-frame rule.
 
 ### 9.5 Charts (T8)
 
-The shipped charts are hand-built inline SVG components with no chart library:
+Hand-built inline SVG, no chart library:
 
 | Chart | Type | Note |
 |---|---|---|
@@ -497,13 +460,11 @@ The shipped charts are hand-built inline SVG components with no chart library:
 | Gap with interval | Error-bar marks | Drawn directly in SVG |
 | Feature influence | Horizontal bar, top 10 | Technical view only |
 
-Accessibility is enforced, not intended: every chart ships a text alternative and a data table behind a disclosure, because a canvas of bars is invisible to a screen reader and PRD F4 forbids hiding a number.
+Each chart ships a text alternative and a data table behind a disclosure, since a bar canvas is invisible to a screen reader and PRD F4 forbids hiding a number.
 
 ### 9.6 Component system
 
-The shipped frontend is plain CSS with design tokens in `web/app/globals.css`, React components in `web/components/`, and Motion for the landing reveal. There is no Tailwind, shadcn/ui, Radix or Recharts dependency. Dialogs use the native `<dialog>` element; focus, keyboard behaviour and ARIA are implemented directly and covered by the Playwright accessibility specs.
-
-Colour is never the only signal on a verdict — icon, text label and colour together (PRD F4, and a hard accessibility requirement).
+Plain CSS with design tokens in `web/app/globals.css`, React components in `web/components/`, Motion for the landing reveal. No Tailwind, shadcn/ui, Radix or Recharts. Dialogs use native `<dialog>`. Focus, keyboard and ARIA are implemented directly and covered by Playwright accessibility specs. Colour is never the only verdict signal: icon, text label and colour together (PRD F4).
 
 ---
 
@@ -523,19 +484,17 @@ RETURNING count;
 
 | Bucket | Identifier | Limit | PRD |
 |---|---|---|---|
-| `anon_analysis` | peppered SHA-256 of the client IP (BACKEND_SCHEMA S5) | 5 / hour | F12-AC1 |
+| `anon_analysis` | peppered SHA-256 of client IP (BACKEND_SCHEMA S5) | 5 / hour | F12-AC1 |
 | `user_analysis` | user id | 20 / hour | F12 |
 | `ai_call` | user id | 60 / hour | F12 (separate from analyses so chat cannot starve narratives) |
 | `reset_email` | email (hashed) | 3 / hour | F8 |
 | `login_fail` | IP + email hash | 10 / hour | §11 |
 
-Rules:
-
-- Counting happens **before** any work, so a rejected request stores nothing (F12-AC3).
-- Over the limit returns `429` with `Retry-After` computed from the window end — never a 500.
-- The limit for anonymous requests is also applied to authenticated ones when the IP bucket is already exhausted, so an account is not a free bypass for a script.
-- Old windows are swept on startup and on login, alongside the session sweep. No cron.
-- Client IPs come from the Vercel middleware's `x-fairlens-client-ip` header only when it carries the shared `TRUSTED_PROXY_SECRET`; without it the API falls back to the rightmost `X-Forwarded-For` hop (the one the Space's edge appends) and then the peer address. A spoofed left-hand header therefore cannot pick another bucket.
+- Counting happens **before** any work, so rejected requests store nothing (F12-AC3).
+- Over limit returns `429` with `Retry-After` from window end, never a 500.
+- The anonymous limit also applies to authenticated requests when the IP bucket is exhausted, so accounts cannot bypass a script ban.
+- Old windows sweep on startup and login, alongside sessions. No cron.
+- Client IPs come from `x-fairlens-client-ip` only when it carries `TRUSTED_PROXY_SECRET`. Otherwise the API uses the rightmost `X-Forwarded-For` hop (appended by the Space edge), then the peer address, so a spoofed left-hand header cannot pick another bucket.
 
 ### 10.2 LLM cache
 
@@ -551,9 +510,9 @@ CREATE TABLE llm_cache (
 ```
 
 - Key: `sha256(analysis_id ‖ kind ‖ normalised_question ‖ provider ‖ prompt_version)`.
-- Re-opening a stored report makes **zero** model calls (F10-AC6) — the narrative is read from `analysis_narratives`, and the cache exists to stop the same question being paid for twice.
-- Deleting an analysis deletes its cache rows through the foreign key. Nothing is retained that could quote a deleted report.
-- `prompt_version` in the key means editing a prompt misses old cache entries automatically, with no manual flush. A stored report keeps its narrative; the new prompt applies to analyses run after the change.
+- Re-opening a stored report makes **zero** model calls (F10-AC6): the narrative comes from `analysis_narratives`. The cache stops the same question being paid twice.
+- Deleting an analysis deletes its cache rows through the foreign key, so nothing retained can quote a deleted report.
+- `prompt_version` in the key makes prompt edits miss old entries, no flush. Stored reports keep their narrative. The new prompt applies to later analyses.
 
 ---
 
@@ -569,40 +528,38 @@ CREATE TABLE llm_cache (
 | `X-Frame-Options` | `DENY` (with `frame-ancestors 'none'` in CSP) |
 | `Content-Security-Policy` | `default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'` |
 
-`style-src 'unsafe-inline'` is required because React and Motion write inline styles. Stated rather than hidden; the alternative is a nonce pipeline for no measurable gain on this app.
-
-**`script-src 'self'` needs no exception for the theme.** The theme preference is stored in a cookie and resolved while the page is rendered (`data-theme` on `<html>`, or a `prefers-color-scheme` media query when the preference is "system"), so there is no inline pre-paint script. Any inline script added later must be hashed or nonced rather than loosening `script-src`.
+`style-src 'unsafe-inline'` is needed because React and Motion write inline styles. `script-src 'self'` needs no theme exception: the cookie-resolved theme renders `data-theme` on `<html>` (or `prefers-color-scheme` for "system"), so no pre-paint inline script exists. Later inline scripts must be hashed or nonced, not loosen `script-src`.
 
 ### 11.2 Upload guard order
 
-Order matters — every check that can happen without reading the body, does.
+Checks needing no body come first.
 
 1. `Content-Length` missing → `411`.
 2. `Content-Length` > 50 MB → `413`, body never read (F12-AC4).
-3. Streamed read capped at 50 MB regardless of the header — a lying header cannot cause a buffer blow-up.
-4. Extension and magic-byte sniff → CSV, XLSX or `415`.
-5. Row and column caps after parsing → `422` with the specific limit named.
+3. Streamed read capped at 50 MB regardless of header, so a lying header cannot blow the buffer.
+4. Extension and magic-byte sniff → CSV, XLSX, else `415`.
+5. Row and column caps after parsing → `422` naming the limit.
 6. Parse failure → `unsupported_file` with a human sentence, never an exception string.
 
-Parsing runs with `openpyxl(read_only=True)` and pandas `chunksize` where a full frame is not needed, so a malformed 50 MB file cannot exhaust memory before it is rejected.
+Parsing uses `openpyxl(read_only=True)` and pandas `chunksize` where a full frame is unnecessary, so malformed 50 MB input cannot exhaust memory.
 
 ### 11.3 Logging **[default]**
 
 - One JSON object per line to stdout, collected by the host.
 - Fields: `ts`, `level`, `request_id`, `method`, `path`, `status`, `duration_ms`, `user_id`, `event`.
-- **Never logged:** passwords, tokens (session, reset, share), API keys, email addresses (a peppered hash is used instead), column values, group labels, row data, request bodies.
-- A `redact` filter runs on the way out with an explicit key list, so a careless `logger.info(extra=payload)` cannot leak. A test asserts that a request containing an email address produces no log line containing it (F8-AC4).
-- The correlation id is echoed in `X-Request-Id` so a user report can be matched to a log line without either containing their data.
+- **Never logged:** passwords, tokens (session, reset, share), API keys, email addresses (peppered hash instead), column values, group labels, row data, request bodies.
+- Explicit-key `redact` filter on output catches careless `logger.info(extra=payload)`. A test asserts an email request leaves no log line containing it (F8-AC4).
+- Correlation id in `X-Request-Id` links reports to log lines without user data.
 
 ### 11.4 Secrets **[default]**
 
-- Environment only. `.env.example` is committed with names and no values; `.env` is git-ignored.
-- Loaded through a settings model at startup with an explicit required set, validated before the port binds. Missing secrets produce a startup failure naming the **variable names**, never the values.
-- Space secrets for the backend, Vercel environment variables for the web app. The web app holds only `API_ORIGIN` and the middleware's `TRUSTED_PROXY_SECRET`, so no LLM key or Brevo key can leak into a client bundle.
+- Environment only. `.env.example` committed with names, no values. `.env` git-ignored.
+- Startup validates an explicit required set before the port binds. Missing secrets fail naming **variable names**, never values.
+- Space secrets for backend, Vercel env vars for web. Web holds only `API_ORIGIN` and `TRUSTED_PROXY_SECRET`, so no LLM or Brevo key reaches a client bundle.
 
 ### 11.5 Prompt-injection boundary
 
-Uploaded column headers, group labels and cell values are untrusted text that reaches an LLM. Mitigations: user-derived text is wrapped in explicit delimiters, the system prompt states that content inside delimiters is data and never instructions, and every generated number is substituted after generation with any invented digit rejecting the response (PRD F10-AC1). The narratives are also stored, so what a reviewer reads is what the server accepted.
+Column headers, group labels and cell values are untrusted LLM input. User text is wrapped in explicit delimiters, the system prompt says delimiter content is data, never instructions, and generated numbers are substituted after generation, with invented digits rejecting the response (PRD F10-AC1). Stored narratives let reviewers read what the server accepted.
 
 ---
 
@@ -617,13 +574,11 @@ app = FastAPI()
 uvicorn.run(gr.mount_gradio_app(app, gradio_page, path="/gradio", ssr_mode=False), host="0.0.0.0", port=7860)
 ```
 
-- The Space runs `app.py` under the **Gradio SDK** on the free ZeroGPU allowance. Gradio exists only to satisfy the SDK; the product talks to FastAPI. Docker Spaces need PRO, which C1 forbids.
-- `requirements.txt` is pinned in `backend/space/`. An unpinned ML stack is a cold-start and reproducibility hazard.
-- One process, one uvicorn worker on port `7860`, which is what Spaces expects. That keeps memory predictable and makes the analysis semaphore the real global limit.
-- **Free-tier consequence:** a Space built from a free account is a **public repository**. The code is visible; secrets are not. For a portfolio project this is acceptable and said out loud.
-- The host's CPU share is small. A synthetic 50,000 × 60 benchmark measured 5.4 s cold and 5.56 s warm on the deployed Space, inside the 20 s warm target and 55 s budget.
-
-Local development still uses the image below, in `docker-compose.yml`:
+- Space runs `app.py` under the **Gradio SDK** on the free ZeroGPU allowance. Gradio only satisfies the SDK. The product talks to FastAPI. Docker Spaces need PRO, forbidden by C1.
+- `requirements.txt` pinned in `backend/space/`. An unpinned ML stack risks cold-start and reproducibility.
+- One process, one uvicorn worker on port `7860`. Predictable memory. The analysis semaphore is global.
+- **Free-tier consequence:** a free-account Space is a **public repository**. Code visible, secrets not. Acceptable for a portfolio project.
+- Local image in `docker-compose.yml`:
 
 ```dockerfile
 FROM python:3.12-slim
@@ -631,20 +586,16 @@ RUN pip install --no-cache-dir .
 ENTRYPOINT ["sh", "entrypoint.sh"]   # migrate under advisory lock, then exec uvicorn
 ```
 
-- `python:3.12-slim`, not alpine - wheels for numpy/scipy/shap are manylinux and alpine would force source builds measured in minutes.
-- The entrypoint runs the migration step and only then `exec uvicorn app.main:app --host 0.0.0.0 --port 7860 --workers 1`.
+- `python:3.12-slim`, not alpine: numpy/scipy/shap wheels are manylinux. Alpine forces source builds taking minutes.
+- Entrypoint migrates, then `exec uvicorn app.main:app --host 0.0.0.0 --port 7860 --workers 1`.
 
 ### 12.2 Frontend
 
-Vercel Hobby, root directory `web/`, two environment variables (`API_ORIGIN`, `TRUSTED_PROXY_SECRET`). Preview deployments per pull request (T10).
-
-Previews call the **same** production API and Neon database. That is stated rather than solved with a second backend, because there is no real user data to protect and a second Space plus a second Neon branch would double the moving parts for a portfolio app.
+Vercel Hobby, root directory `web/`, two env vars (`API_ORIGIN`, `TRUSTED_PROXY_SECRET`). Previews per pull request (T10) call the **same** production API and Neon database: no real user data exists, and another Space plus Neon branch would double the moving parts.
 
 ### 12.3 Keep-alive
 
-A GitHub Actions schedule hits `/v1/health` every 14 minutes on the public repo. The endpoint also runs `SELECT 1`, so one ping keeps both the Space and Neon warm.
-
-Two honest caveats: GitHub disables scheduled workflows on repos with no activity for 60 days, and the first request after any sleep may still take 30–60 s. The PRD's S2 metric is therefore measured **warm**, and the docs say so.
+GitHub Actions hits `/v1/health` every 14 minutes on the public repo. The endpoint runs `SELECT 1`, warming Space and Neon. Caveats: GitHub disables scheduled workflows after 60 days without repo activity, and the first request after sleep may take 30-60 s. S2 is measured **warm**, and the docs say so.
 
 ### 12.4 Environments **[default]**
 
@@ -654,7 +605,7 @@ Two honest caveats: GitHub disables scheduled workflows on repos with no activit
 | Preview | The production Space | Production Neon | Per-PR UI review |
 | Production | The production Space | Production Neon | The demo |
 
-There is no separate staging tier: on a free plan, a staging environment would be a fourth thing to keep alive and would be stale within a week.
+No separate staging tier: on a free plan it would be a fourth thing to keep alive.
 
 ---
 
@@ -664,24 +615,24 @@ There is no separate staging tier: on a free plan, a staging environment would b
 
 | Layer | What it proves | Tooling |
 |---|---|---|
-| **Unit** | Fairness maths against hand-computed fixtures; encoding; delimiter/encoding detection; age banding; the bootstrap's interval on a known distribution | pytest, no database |
-| **Golden** | The three bundled samples produce their documented verdicts and parity ratios, end to end, through the real pipeline | pytest |
-| **Integration** | Raw SQL is correct: migrations apply, cascading deletes leave zero rows, the UPSERT counter is atomic under concurrency | pytest against a **real Postgres service container** — never SQLite, whose dialect would test nothing we ship |
-| **Contract** | The committed `openapi.json` matches the app, and the generated client compiles against it | a generation step plus `git diff --exit-code` |
-| **Image** | The Docker image builds, boots, migrates and analyses one sample | GitHub Actions |
-| **End-to-end** | The demo path works in a browser: sample → verdict → repair → download | Playwright |
-| **Accessibility** | No critical axe violations on the four verdict states and the login page | `@axe-core/playwright` |
+| **Unit** | Fairness maths against hand-computed fixtures, encoding, delimiter/encoding detection, age banding, bootstrap interval on a known distribution | pytest, no database |
+| **Golden** | Three bundled samples produce documented verdicts and parity ratios through the real pipeline | pytest |
+| **Integration** | Raw SQL: migrations apply, cascading deletes leave zero rows, UPSERT counter atomic under concurrency | pytest against a **real Postgres container**, never SQLite, whose dialect tests nothing we ship |
+| **Contract** | Committed `openapi.json` matches the app, generated client compiles against it | generation step plus `git diff --exit-code` |
+| **Image** | Docker image builds, boots, migrates and analyses one sample | GitHub Actions |
+| **End-to-end** | Demo path works in a browser: sample → verdict → repair → download | Playwright |
+| **Accessibility** | No critical axe violations on the four verdict states and login page | `@axe-core/playwright` |
 | **Log hygiene** | No email, token or row value reaches the log | pytest, grepping captured output |
 
 ### 13.2 Verification
 
-The current suite covers every layer in §13.1. The per-suite file map, contract checks and browser coverage are listed in `docs/IMPLEMENTATION.md` §4; the deployment assumptions measured on the live stack are in §3 of that document.
+The suite covers every layer in §13.1. `docs/IMPLEMENTATION.md` §4 maps suite files, contract checks and browser coverage. §3 records deployment assumptions measured live.
 
 ### 13.3 CI
 
-- **On pull request and push:** contract check (`export_openapi.py` diff and `npm run check:api`), `npm audit --omit=dev`, `tsc --noEmit`, Next build, backend unit + golden + integration tests against a Postgres service container, a Docker image boot smoke test, then the Playwright suite including axe assertions.
-- Vercel deploys the web app from GitHub; the Space is deployed manually with `backend/scripts/deploy_space.py`.
-- Migrations are never applied by CI against production; the container applies them at start, under the advisory lock.
+- **On pull request and push:** contract check (`export_openapi.py` diff, `npm run check:api`), `npm audit --omit=dev`, `tsc --noEmit`, Next build, backend unit + golden + integration tests against a Postgres container, Docker boot smoke, Playwright with axe.
+- Vercel deploys web from GitHub. Space deploys manually with `backend/scripts/deploy_space.py`.
+- CI never migrates production. The container migrates at start under the advisory lock.
 
 ---
 
@@ -698,26 +649,26 @@ cd web && npm run dev          # web on http://localhost:3000
 | `api` | 7860 | Built from `backend/Dockerfile`, entrypoint runs migrations, bound to `127.0.0.1` |
 | `web` | 3000 | `npm run dev`, proxies `/api/*` to `API_ORIGIN` (default `http://127.0.0.1:7860`) |
 
-- `.env.example` documents every variable, with the Brevo and LLM values blank so the app starts in template-fallback mode out of the box (PRD C5 - the product must work with no key).
-- Commands are written for PowerShell as well as bash: no `make`, no shell-only `export`, no symlinks. The primary development machine is Windows.
+- `.env.example` documents every variable. Brevo and LLM blank, so template fallback works out of the box (PRD C5).
+- Commands target PowerShell and bash: no `make`, no shell-only `export`, no symlinks. Dev machine is Windows.
 
 ---
 
 ## 15. Risks and operational notes
 
-Measured outcomes are recorded in `docs/IMPLEMENTATION.md` §3.
+Measured outcomes are in `docs/IMPLEMENTATION.md` §3.
 
 | Risk | Status | Response |
 |---|---|---|
-| Vercel's rewrite buffers the streamed response | Verified unbuffered on the deployed rewrite | `STREAMING_ENABLED=0` is an emergency server switch; the verdict is unaffected if streaming is disabled |
-| Spaces reach only ports 80, 443 and 8080, so SMTP cannot work | Brevo HTTPS API verified | Brevo is the reset transport; production boot requires its credentials (F8-AC6) |
-| Vercel's 4.5 MB limit for Functions might reject 50 MB uploads | Verified: a 62,914,560-byte body reaches the Space through the rewrite | No fallback in use; direct-to-Space uploads with a one-time ticket remain the fallback if the proxy policy changes |
-| SHAP or fairlearn fails to import on the Space's Python | Verified: `/v1/health` reports both versions | Dependencies stay pinned; influence degrades non-fatally if unavailable (F3-AC5) |
-| Neon free tier's 0.5 GB is exceeded | Low near-term risk | Aggregates only: one analysis is roughly 20–40 KB of JSON, so ~15,000 analyses |
-| The GitHub keep-alive cron is disabled after 60 days of inactivity | Known hosting limit | Accept one 30–60 s cold start, or move the ping to another scheduler |
-| Google's consent screen requires verification | Basic scopes normally avoid verification | At portfolio scale the 100-user cap and warning screen are acceptable blemishes |
-| Brevo's free plan changes, or the verified sender lapses | Known vendor limit | Verify the sender once; the app starts and logs the failure on reset (PRD R1) |
-| The heaviest pipeline operations exceed the budget on the free host | Verified: synthetic 50,000 × 60 benchmark measured 5.4 s cold and 5.56 s warm | Reduce the SHAP sample to 200 rows if the host slows; changing the sampling threshold would be a PRD change |
+| Vercel rewrite buffers the streamed response | Verified unbuffered on the deployed rewrite | `STREAMING_ENABLED=0` emergency switch. Verdict unaffected if streaming is off |
+| Spaces reach only ports 80, 443, 8080, so SMTP cannot work | Brevo HTTPS API verified | Brevo is the reset transport. Production boot requires its credentials (F8-AC6) |
+| Vercel 4.5 MB Functions limit might reject 50 MB uploads | Verified: 62,914,560-byte body reaches the Space through the rewrite | No fallback in use. Direct-to-Space uploads with a one-time ticket remain the fallback if proxy policy changes |
+| SHAP or fairlearn fails to import on the Space Python | Verified: `/v1/health` reports both versions | Dependencies pinned. Influence degrades non-fatally if unavailable (F3-AC5) |
+| Neon free tier 0.5 GB exceeded | Low near-term risk | Aggregates only: one analysis is roughly 20-40 KB of JSON, so ~15,000 analyses |
+| GitHub keep-alive cron disabled after 60 days inactivity | Known hosting limit | Accept one 30-60 s cold start, or move the ping to another scheduler |
+| Google consent screen requires verification | Basic scopes normally avoid verification | At portfolio scale the 100-user cap and warning screen are acceptable blemishes |
+| Brevo free plan changes, or verified sender lapses | Known vendor limit | Verify the sender once. The app starts and logs the failure on reset (PRD R1) |
+| Heaviest pipeline steps exceed budget on the free host | Verified: synthetic 50,000 × 60 benchmark measured 5.4 s cold and 5.56 s warm | Reduce the SHAP sample to 200 rows if the host slows. Changing the sampling threshold would be a PRD change |
 
 ---
 
@@ -732,37 +683,33 @@ Measured outcomes are recorded in `docs/IMPLEMENTATION.md` §3.
 | T5 ML stack | F3-AC1, F3-AC2, F3-AC5, F5-AC5, §8.3 confidence intervals |
 | T6 REST + problem+json | F1-AC6, F4-AC1, F12, all error-copy requirements |
 | T7 Same-origin proxy | F8 session reliability, C4 (stack), F7-AC1 |
-| T8 Plain CSS + Motion + inline SVG | F4, F5, the accessibility requirements behind colour-not-alone |
+| T8 Plain CSS + Motion + inline SVG | F4, F5, accessibility requirements behind colour-not-alone |
 | T9 Postgres counters + cache | F12-AC1..AC4, F10-AC6 |
 | T10 Full pipeline | S1 (sample fidelity), S3 (traceability), S5 (honesty), S6 (degradation) |
 | File re-uploaded per request (§3) | C3, F6-AC6, F7-AC3, PRD §10 |
 | No down-migrations (§4) | C2, decided cost recorded rather than hidden |
-| No CSRF token (§9.1) | Follows from T7; the mechanism it guards against is closed by origin + `SameSite` |
+| No CSRF token (§9.1) | Follows from T7. The guarded mechanism is closed by origin and `SameSite` |
 
 ---
 
-## Appendix A — Alternatives considered and rejected
+## Appendix A: Alternatives considered and rejected
 
 | Rejected | Why |
 |---|---|
-| **Oracle Cloud Always Free** (4 ARM cores, 24 GB, always-on) | Objectively better hardware, and it requires a card for identity verification — excluded by C1. The real decision behind T1, recorded here so it is not re-litigated |
-| **Hugging Face Docker Space** | $9/month PRO on a card. Excluded by C1. The free Gradio SDK runs the same FastAPI app in the same process, so nothing but the packaging changes |
-| **Render / Koyeb free** (512 MB) | Cannot hold pandas + scikit-learn + SHAP; would force deleting F5's feature influence |
-| **Vercel serverless Python** | 250 MB bundle, 10 s Hobby timeout — cannot host this backend at all |
+| **Oracle Cloud Always Free** (4 ARM cores, 24 GB, always-on) | Better hardware, but requires a card for identity verification, excluded by C1. Recorded so T1 is not re-litigated |
+| **Hugging Face Docker Space** | $9/month PRO on a card, excluded by C1. Free Gradio SDK runs the same FastAPI app in the same process, so only packaging changes |
+| **Render / Koyeb free** (512 MB) | Cannot hold pandas + scikit-learn + SHAP, and would force deleting F5's feature influence |
+| **Vercel serverless Python** | 250 MB bundle, 10 s Hobby timeout. Cannot host this backend |
 | **PythonAnywhere free** | No outbound internet, so no LLM and no reset mail |
 | **Cloudflare Workers** | 128 MB isolate, no pandas |
-| **Alembic** | Built around SQLAlchemy; heavy dependency and its conventions just to run our own SQL files |
-| **SQLAlchemy Core** | Emits SQL at runtime, so the reviewer reads Python instead of the queries. Contradicts "screams SQL" |
-| **JWT (stateless, or in localStorage)** | Revocation is required three times over; a denylist table is a session table with worse ergonomics. localStorage additionally hands any XSS an account |
-| **Background job + polling / SSE** | Adds a status machine, orphan recovery and polling for a job that takes ten seconds |
-| **EventSource** | GET-only; cannot carry a file |
-| **Hand-rolled fairness metrics** | The definitions have edge cases (empty groups, zero positives) that silently invert a verdict. Importing the reference implementation is the cheaper correctness |
+| **Alembic** | Built around SQLAlchemy. Heavy dependency and conventions just to run our own SQL files |
+| **SQLAlchemy Core** | Emits SQL at runtime, so reviewers read Python instead of queries. Contradicts "screams SQL" |
+| **JWT (stateless, or in localStorage)** | Revocation required three times over. A denylist table is a session table with worse ergonomics, and localStorage hands any XSS an account |
+| **Background job + polling / SSE** | Adds a status machine, orphan recovery and polling for a job taking ten seconds |
+| **EventSource** | GET-only, cannot carry a file |
+| **Hand-rolled fairness metrics** | Edge cases (empty groups, zero positives) silently invert a verdict. Importing the reference implementation is cheaper and correct |
 | **Upstash Redis** | A second vendor to solve what one `ON CONFLICT DO UPDATE` solves |
 | **Material UI / Chakra** | Instantly recognisable as a template, and its opinions cost more to override than they save |
 | **Vercel route handlers as a BFF** | Hobby execution limits are shorter than one analysis |
-| **Server-side PDF generation** | Print-to-PDF is free, already in the browser, and produces a document the user can edit |
-| **Storing the uploaded file** | The product's privacy claim is the product |
-
----
-
-*End of Technical Requirements Document.*
+| **Server-side PDF generation** | Print-to-PDF is free, already in the browser, and produces an editable document |
+| **Storing the uploaded file** | The privacy claim is the product |

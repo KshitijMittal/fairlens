@@ -1,62 +1,43 @@
-# FairLens — Backend Schema
+# FairLens backend schema
 
-| | |
+|||
 |---|---|
-| **Version** | 2.3 |
-| **Status** | Implemented. Decisions closed. |
-| **Date** | 28 October 2026 |
-| **Baseline** | `docs/PRD.md` (v2.3 incl. §8.5 correction), `docs/TRD.md` (v2.4), `docs/APP_FLOW.md` (v2.3), `docs/UI_UX.md` (v3.5) |
-| **Companion** | `backend/app/db/migrations/*.sql` — this document is the specification; those files are the implementation |
-| **Related** | `docs/IMPLEMENTATION.md` covers schema tests and known limits |
+|Version|2.3|
+|Status|Implemented. Decisions closed.|
+|Date|28 October 2026|
+|Baseline|`docs/PRD.md` (v2.3 incl. §8.5 correction), `docs/TRD.md` (v2.4), `docs/APP_FLOW.md` (v2.3), `docs/UI_UX.md` (v3.5)|
+|Companion|`backend/app/db/migrations/*.sql` implements this specification|
+|Related|`docs/IMPLEMENTATION.md` covers schema tests and known limits|
 
----
+## Decisions (S1-S8)
 
-## 0. How to read this document
-
-- **Sections 1–3** are the rules: conventions, the entity map, and the three invariants everything else depends on.
-- **Sections 4–9** are the actual DDL, migration by migration, in the order they run. This is the part a reviewer opens.
-- **Section 10** is deletion, the one operation that must reach every table.
-- **Section 11** is `AnalysisResult`, the one payload both the summary and the technical view read.
-- **Section 12** is the streaming frame schema, including the fold variant.
-- **Sections 13–16** are the query catalogue, the index rationale, what must never be stored, and traceability.
-
-Every table and column name here is the name used in code. If a query disagrees with this document, one of them is a bug.
-
-### 0.1 The eight decisions this document implements
-
-Each was decided in the one-question loop, not inherited from an earlier draft. Where a decision changed the draft, the change is named.
-
-| # | Decision | Consequence |
+|#|Decision|Consequence|
 |---|---|---|
-| **S1** | Hybrid: checks and groups are rows; metadata stays `jsonb` | Constraints reject nonsense rates and "inconclusive with no reason". The justification is integrity, not a reporting query nobody will run |
-| **S2** | Narrative in its own table | `analyses` is written once and never updated; a slow LLM cannot hold the transaction open |
-| **S3** | A trigger rejects **every** update | A stored number cannot be edited by a bug, a script or a migration. Fixed data is deleted and re-run |
-| **S4** | A repair is an ordinary `analyses` row with `parent_id` + `repair_strategy` | One read path, one payload shape. History reads a view, so the "top level only" filter cannot be dropped |
-| **S5** | Rate-limit identifiers are `sha256(pepper ‖ ip)` | The counter table cannot become a visitor log |
-| **S6** | The server authors every sentence containing a figure | One place formats numbers. Copy changes are backend deploys |
-| **S7** | `deciding_checks text[]` — every check at the deciding state, empty on a Pass | Honest about ties. It is derived data and is treated as a cache with an owner (§3.3) |
-| **S8** | The JSON export is assembled from the tables on demand | One definition of a result; nothing is stored twice |
+|S1|Hybrid: checks and groups as rows, metadata `jsonb`|Constraints reject nonsense rates and Inconclusive without a reason. Integrity over unused reporting queries|
+|S2|Narrative in its own table|`analyses` is written once, so a slow LLM cannot hold its transaction open|
+|S3|Triggers reject every update|No bug, script or migration edits stored numbers. Delete and re-run|
+|S4|A repair is an `analyses` row with `parent_id` + `repair_strategy`|One read path and payload. History reads a view, so its top-level filter cannot drop|
+|S5|Rate-limit identifiers are `sha256(pepper ‖ ip)`|The counter table cannot become a visitor log|
+|S6|Server authors every sentence with a figure|One number formatter. Copy changes are backend deploys|
+|S7|`deciding_checks text[]`, every check at the deciding state, empty on Pass|Ties stay honest. Cache owned by §3.3|
+|S8|JSON export assembled from tables on demand|One result definition, nothing stored twice|
 
-The verdict rule changed with the PRD (§8.5): `Fail > Inconclusive > Warn > Pass`, and "core" no longer influences the verdict. That correction is what `deciding_checks` is built around — a Pass can no longer coexist with an unjudgeable check.
-
----
+PRD §8.5 set `Fail > Inconclusive > Warn > Pass` and dropped "core": a Pass cannot coexist with an unjudgeable check.
 
 ## 1. Conventions
 
-| Rule | Detail |
+|Rule|Detail|
 |---|---|
-| Naming | `snake_case`, plural table names, singular column names, no abbreviations except `id`, `ci`, `n` |
-| Primary keys | `uuid` with `gen_random_uuid()` for things a user can reference (`users`, `analyses`); `text` for token hashes, because the hash *is* the key |
-| Timestamps | `timestamptz not null default now()`, always UTC. Never `timestamp` — a fairness report with an ambiguous date is a small lie |
-| Booleans | `not null` with an explicit default. No nullable booleans: three-valued logic in a check column is how states go missing |
-| Enumerations | `text` plus a `check` constraint, never a Postgres `enum` type. Enum types cannot be altered without a migration dance, and the vocabulary here will grow |
-| Numbers | `double precision` for rates and metrics (they are estimates, not money); `integer` for counts; no `numeric` anywhere |
-| Nullability | Nullable only where absence means something specific and is documented. A nullable column with no documented meaning is a defect |
-| Case | Emails are stored as given and compared with `lower(email)` through a unique index |
-| No soft deletes | A deleted row is gone. No `deleted_at`, no archive, no tombstone |
-| Extensions | None required. `gen_random_uuid()` is core in Postgres 13+, and the deployment runs 16 |
-
----
+|Naming|`snake_case`, plural tables, singular columns, abbreviations only `id`, `ci`, `n`|
+|Primary keys|`uuid` + `gen_random_uuid()` for (`users`, `analyses`), `text` for token hashes, their own key|
+|Timestamps|`timestamptz not null default now()`, always UTC. Never `timestamp`: an ambiguous fairness-report date is a small lie|
+|Booleans|`not null` with explicit default. No nullable booleans, since three-valued logic loses states|
+|Enumerations|`text` + `check`, never Postgres `enum`. Enum types need migration work, and this vocabulary grows|
+|Numbers|`double precision` for rates and metrics (estimates, not money), `integer` for counts, no `numeric`|
+|Nullability|Only where absence has meaning. Undocumented nullable columns are defects|
+|Case|Emails stored as given, compared with `lower(email)` through a unique index|
+|No soft deletes|A deleted row is gone. No `deleted_at`, archive or tombstone|
+|Extensions|None. `gen_random_uuid()` is core in Postgres 13+, deployment runs 16|
 
 ## 2. Entity map
 
@@ -73,40 +54,34 @@ users ─┬─< sessions
 
 top_level_analyses   (view over analyses, parent_id is null)
 
-rate_limits     (no foreign keys — counters, keyed by bucket + identifier)
+rate_limits     (no foreign keys, counters keyed by bucket + identifier)
 llm_cache       (optional FK to analyses, cascade)
 schema_migrations (the runner's own bookkeeping)
 ```
 
-**Two shapes worth noting before the DDL.** `analysis_checks` and `analysis_groups` are relational because they are the numbers the product is about, and because a table is the only place a `check` constraint can reject a `selection_rate` of 1.4 or an Inconclusive state with no reason. `model_card`, `encoding`, `thresholds`, `proxies` and `sampling` are `jsonb` because they are always read whole, never filtered, and turning them into eight more tables would add joins and enforce nothing.
-
----
+`analysis_checks` and `analysis_groups` are relational so constraints reject nonsense rates and "inconclusive with no reason". `model_card`, `encoding`, `thresholds`, `proxies` and `sampling` stay `jsonb`: read whole, never filtered. Eight tables would add joins and enforce nothing.
 
 ## 3. The three invariants
 
-Everything below either supports these or is neutral to them.
-
 ### 3.1 No row data, ever
 
-No column anywhere holds a value from the uploaded file, a cell, a row, a repaired dataset, or a file's bytes. What is stored is: column **names**, counts, rates, intervals, thresholds, model metadata, and prose. A test asserts this by shape — any new `text`/`jsonb` column that could hold arbitrary user content must be on an approved list.
+No column holds a value from the uploaded file: no cell, row, repaired dataset or bytes. Stored data is column names, counts, rates, intervals, thresholds, model metadata and prose. A shape test whitelists every column that could hold user content.
 
-`analyses.source_sha256` stores a fingerprint of the file, not the file. It exists so a repair can prove it is rebuilding the same dataset (App Flow A6).
-
-Category labels from the confirmed group and outcome columns are definition metadata, not row data, and are permitted (for example `confirmation.groups[].label`, `confirmation.outcome.positive_value`, and the alternative positive labels tested by `definition_sensitivity`). No value from any feature column is ever stored.
+`analyses.source_sha256` fingerprints the file so a repair proves it rebuilds the same dataset (App Flow A6). Group labels and `positive_value` (including `definition_sensitivity` alternatives) are definition metadata, not row data. No feature value is stored.
 
 ### 3.2 Metrics are immutable
 
-`analyses`, `analysis_checks`, `analysis_groups` and `analysis_repairs` reject `UPDATE` at the database level, not by convention. Deletion still cascades, so account deletion works, but a stored number cannot be edited by a bug, a migration, or a well-meaning script.
+`analyses`, `analysis_checks`, `analysis_groups` and `analysis_repairs` reject `UPDATE` at the database level. Cascading deletes still work. No bug, migration or script can edit a stored number.
 
-`analysis_repairs` is in that list because it was the one gap in the draft: refreshing a repair comparison would have upserted into it, making it the only analysis-derived table where a number could change. Refresh is now `DELETE` + `INSERT` in one transaction (see `0008` below).
+`analysis_repairs` was the one gap. Refresh is `DELETE` + `INSERT` in one transaction (`0008`).
 
 ### 3.3 `deciding_checks` is a cache, with one owner
 
-`analyses.deciding_checks` repeats a fact that also lives in `analysis_checks.state`. That duplication is deliberate — history lists need it without a join — and it is a cache, not a second source of truth.
+A cache over `analysis_checks.state` so history lists need no join. The check rows remain the source of truth.
 
-- **Owner:** the verdict function in `backend/app/core/verdict.py`. Nothing else writes the column.
-- **Shape:** the check codes at the state that decided the verdict, in `C1`–`C5` order. `Fail` → every failing check; `Warn` → every warning; `Inconclusive` → every inconclusive check; `Pass` → empty.
-- **Consistency test:** runs in CI against a real Postgres and fails if the column ever disagrees with the rows:
+- Owner: the verdict function in `backend/app/core/verdict.py`. Nothing else writes it.
+- Shape: check codes at the deciding state, `C1`-`C5` order. `Fail` -> every failing check, `Warn` -> every warning, `Inconclusive` -> every inconclusive check, `Pass` -> empty.
+- Consistency test: CI against real Postgres, fails if the column disagrees with the rows:
 
 ```sql
 select a.id
@@ -121,33 +96,31 @@ where a.deciding_checks <> case
 end;
 ```
 
-Zero rows expected. The database can check the column's shape and its agreement with the verdict (below); only this test can check it against the check rows.
-
----
+Zero rows expected. The database checks shape and verdict agreement. This test checks the rows.
 
 ## 4. Migration list
 
-| # | File | Creates |
+|#|File|Creates|
 |---|---|---|
-| 0001 | `0001_users.sql` | `users` |
-| 0002 | `0002_sessions.sql` | `sessions` |
-| 0003 | `0003_auth_tokens.sql` | `auth_tokens` |
-| 0004 | `0004_analyses.sql` | `analyses` |
-| 0005 | `0005_analysis_checks.sql` | `analysis_checks` |
-| 0006 | `0006_analysis_groups.sql` | `analysis_groups` |
-| 0007 | `0007_analysis_narratives.sql` | `analysis_narratives` |
-| 0008 | `0008_analysis_repairs.sql` | `analysis_repairs` |
-| 0009 | `0009_chat_messages.sql` | `chat_messages` |
-| 0010 | `0010_shares.sql` | `shares` |
-| 0011 | `0011_rate_limits.sql` | `rate_limits` |
-| 0012 | `0012_llm_cache.sql` | `llm_cache` |
-| 0013 | `0013_top_level_analyses.sql` | the history view |
-| 0014 | `0014_immutability.sql` | the update-rejection function and four triggers |
-| 0015 | `0015_user_profile.sql` | `users` profile columns (`job_role`, `organisation`, `use_case`) |
-| 0016 | `0016_user_profile_details.sql` | `users` profile detail columns (`job_title`, `sector`, `team_size`, `experience_level`) |
-| 0017 | `0017_trim_use_cases.sql` | folds retired `use_case` values into `other` |
+|0001|`0001_users.sql`|`users`|
+|0002|`0002_sessions.sql`|`sessions`|
+|0003|`0003_auth_tokens.sql`|`auth_tokens`|
+|0004|`0004_analyses.sql`|`analyses`|
+|0005|`0005_analysis_checks.sql`|`analysis_checks`|
+|0006|`0006_analysis_groups.sql`|`analysis_groups`|
+|0007|`0007_analysis_narratives.sql`|`analysis_narratives`|
+|0008|`0008_analysis_repairs.sql`|`analysis_repairs`|
+|0009|`0009_chat_messages.sql`|`chat_messages`|
+|0010|`0010_shares.sql`|`shares`|
+|0011|`0011_rate_limits.sql`|`rate_limits`|
+|0012|`0012_llm_cache.sql`|`llm_cache`|
+|0013|`0013_top_level_analyses.sql`|history view|
+|0014|`0014_immutability.sql`|rejection function + four triggers|
+|0015|`0015_user_profile.sql`|`users` profile columns (`job_role`, `organisation`, `use_case`)|
+|0016|`0016_user_profile_details.sql`|`users` profile detail columns (`job_title`, `sector`, `team_size`, `experience_level`)|
+|0017|`0017_trim_use_cases.sql`|folds retired `use_case` into `other`|
 
-Before any of these, the runner creates its own table — it is not a migration, because the runner needs it to know which migrations to run:
+The runner creates its own table first, since it needs it to know what to run:
 
 ```sql
 create table if not exists schema_migrations (
@@ -156,8 +129,6 @@ create table if not exists schema_migrations (
   applied_at timestamptz not null default now()
 );
 ```
-
----
 
 ## 5. Identity and sessions
 
@@ -186,14 +157,14 @@ create unique index users_google_sub_uniq  on users (google_sub)
   where google_sub is not null;
 ```
 
-| Column | Why |
+|Column|Why|
 |---|---|
-| `password_hash` nullable | Google-only accounts have no password. The hash is argon2id (TRD §5.3) |
-| `google_sub` nullable and unique | Google's stable subject identifier. The email is not an identifier — addresses change hands |
-| `password_changed_at` | Reset tokens issued before this instant are dead. One column replaces a token-invalidation table |
-| `display_name` | Shown in the header. Never used for authorisation |
+|`password_hash` nullable|Google-only accounts have no password. argon2id (TRD §5.3)|
+|`google_sub` nullable, unique|Google subject id. Email is not an identifier because addresses change hands|
+|`password_changed_at`|Earlier reset tokens die. Replaces a token-invalidation table|
+|`display_name`|Header only, never used for authorisation|
 
-Both unique indexes are partial or expression indexes rather than table constraints, because both rules are about *normalised* values and *presence*, which `unique` alone cannot express.
+Both indexes exist because `unique` cannot express a normalised value or conditional presence.
 
 ### 0002_sessions.sql
 
@@ -212,10 +183,10 @@ create index sessions_user_idx   on sessions (user_id);
 create index sessions_expiry_idx on sessions (expires_at);
 ```
 
-- `token_hash` is the primary key: lookup is a single index probe and there is nothing to compare in constant time, because the raw token is not stored.
-- `sessions_user_idx` makes "sign out everywhere" one `DELETE` on a small index rather than a scan.
-- `sessions_expiry_idx` makes the sweep (`DELETE ... WHERE expires_at < now()`) cheap. It runs at container start and on login (TRD §5.1) — no cron.
-- `last_seen_at` is written at most once per hour per session. Without that cap it would turn every request into a write.
+- `token_hash` key: one index probe, no raw token to compare in constant time.
+- `sessions_user_idx`: "sign out everywhere" is one `DELETE`, not a scan.
+- `sessions_expiry_idx` serves the sweep (`DELETE ... WHERE expires_at < now()`) at container start and login (TRD §5.1), no cron.
+- `last_seen_at` written at most hourly per session, or every request becomes a write.
 
 ### 0003_auth_tokens.sql
 
@@ -235,11 +206,9 @@ create table auth_tokens (
 create index auth_tokens_user_idx on auth_tokens (user_id);
 ```
 
-`purpose` exists with exactly one value today. It is there so that adding invite or email-verification tokens later does not require a second table with an identical shape.
+`purpose` has one value today so later token kinds need no twin table.
 
-A token is valid when `used_at is null`, `expires_at > now()`, and `created_at > users.password_changed_at`. The last condition is what makes a password change invalidate outstanding resets without deleting rows.
-
----
+A token is valid when `used_at is null`, `expires_at > now()`, and `created_at > users.password_changed_at`. Password changes invalidate outstanding resets without deleting rows.
 
 ## 6. The analysis
 
@@ -322,20 +291,20 @@ create index analyses_sample_idx       on analyses (is_sample)
   where is_sample;
 ```
 
-| Column | Why |
+|Column|Why|
 |---|---|
-| `parent_id` + `repair_strategy` | F6 requires a repair to create a child analysis, and F9 requires the chosen repair to be saved. The pairing constraint means a child row cannot exist without saying what produced it |
-| `deciding_checks` | S7. An array rather than one column, because a Fail with two failing checks has two reasons and picking one would present an arbitrary choice as a fact |
-| `deciding_checks` empty on a Pass | Enforced by `analyses_deciding_checks_pass`. Under §8.5 a Pass means every check was judged and passed, so there is nothing to name |
-| `group_count` between 2 and 10 | Enforced in the database as well as the parser, because a bug that lets eleven groups through would break the layout and the checks |
-| `columns` jsonb | Names and types only. This is what the technical view and the fingerprint check read |
-| `result` jsonb | The payload exactly as the run returned it. `GET /v1/analyses/{id}` returns this column, so a stored read and a fresh read cannot drift (S8). `analysis_checks` and `analysis_groups` stay the queryable projection for history, repairs and the consistency check |
-| `seed` | The derived seed (TRD §6.2). Stored so a golden test can prove reproducibility, and so a repair can reuse the fold assignment (F6-AC2) |
-| `duration_ms` | Shown on the model card; also the first place to look when someone reports a slow run |
+|`parent_id` + `repair_strategy`|F6 creates a child analysis per repair, F9 saves the chosen repair. Pairing constraint prevents an orphan child|
+|`deciding_checks`|S7. Array because a Fail with two failing checks has two reasons, and picking one presents choice as fact|
+|`deciding_checks` empty on Pass|`analyses_deciding_checks_pass`. Under §8.5 every check was judged and passed|
+|`group_count` between 2 and 10|Database and parser, since eleven breaks layout and checks|
+|`columns` jsonb|Names and types only. Technical view and fingerprint check read it|
+|`result` jsonb|Payload as returned. `GET /v1/analyses/{id}` reads this column, so stored and fresh reads cannot drift (S8). `analysis_checks` and `analysis_groups` stay the queryable projection for history, repairs and consistency|
+|`seed`|Derived seed (TRD §6.2), for reproducibility tests and repair fold reuse (F6-AC2)|
+|`duration_ms`|Model card, and first place to look when slow|
 
-**Duplicates inside the array are prevented by the owner, not by a constraint.** A `check` cannot run a subquery, so `array['C1','C1']` would pass the vocabulary and length checks. `verdict.py` builds the array from the check rows, so a duplicate means the verdict function itself is wrong — the §3.3 consistency test catches that, and it is the only place it could arise.
+Duplicates are prevented by the owner: a `check` cannot run a subquery, so `array['C1','C1']` passes the vocabulary and length checks. `verdict.py` builds the array, and the §3.3 test catches duplicates.
 
-**Anonymous sample runs never reach this table.** `user_id` is `NOT NULL` on purpose: there is no row without an owner. An anonymous sample result lives in the API process's in-memory cache (TRD §8.1, `docs/IMPLEMENTATION.md` §5) and expires within 30 minutes, which is what makes F9-AC5 true without a nullable owner column.
+Anonymous samples never reach this table. `user_id` is `NOT NULL`, so no row exists without an owner. Anonymous results live in the API process's memory cache (TRD §8.1, `docs/IMPLEMENTATION.md` §5) for 30 minutes (F9-AC5).
 
 ### 0005_analysis_checks.sql
 
@@ -368,11 +337,11 @@ create table analysis_checks (
 );
 ```
 
-Five rows per analysis, enforced by the application and asserted by a test — a `check` constraint cannot count rows, and a trigger to enforce "exactly five" would fire on every insert of a batch and cost more than it protects.
+Five rows per analysis: application-enforced and test-asserted, since a `check` cannot count rows and a trigger would fire on every batch insert.
 
-`threshold` is `jsonb` because the shape differs per check (a ratio band for C1, a signed difference for C3) and because it is echoed to the client verbatim so the UI never hardcodes a limit (F3-AC3).
+`threshold` is `jsonb` because its shape varies per check, and echoed verbatim so the UI never hardcodes a limit (F3-AC3).
 
-`reason` uses a closed vocabulary, not prose, so the UI can translate it and so an inconclusive state can be counted across analyses. The `check` constraint above makes "inconclusive without a reason" and "decided with a reason" both impossible.
+`reason` is a closed vocabulary for translation and counting. The `check` makes "inconclusive without a reason" and "decided with a reason" impossible.
 
 ### 0006_analysis_groups.sql
 
@@ -401,9 +370,9 @@ create table analysis_groups (
 );
 ```
 
-Two scopes, `historical` and `model`, in one table rather than two tables with identical columns. The chart draws one row per group per scope, and the per-group table in the technical view draws the same rows — which means the two views literally cannot disagree.
+One table for both scopes keeps the chart and technical per-group table on the same rows.
 
-`tpr` is null when a group has no negatives or no positives; that null is what produces the `no_positives` / `no_negatives` inconclusive reason rather than a fabricated zero. Under the corrected §8.5 rule, that null now decides the whole verdict rather than only a side note.
+`tpr` is null when a group lacks negatives or positives. That yields the `no_positives` / `no_negatives` reason instead of a fabricated zero, and under §8.5 decides the verdict.
 
 ### 0007_analysis_narratives.sql
 
@@ -422,11 +391,9 @@ create table analysis_narratives (
 );
 ```
 
-A separate table rather than a column on `analyses`, for one reason: `analyses` is immutable (§3.2), and the narrative arrives after the metrics at the narration stage (TRD §6.1 stage 7). Splitting it keeps the immutability trigger on `analyses` honest instead of carving out a column-level exception — the exact exception that turns into a hole two years later.
+A separate table because `analyses` is immutable (§3.2) and the narrative arrives after metrics (TRD §6.1 stage 7), avoiding a column-level trigger exception.
 
-`kind = 'template'` is a first-class result, not a failure state (PRD C5), and `provider` records which model wrote the prose — or nothing, when no model did.
-
----
+`kind = 'template'` is a first-class result, not a failure state (PRD C5). `provider` names the model, or nothing when none wrote prose.
 
 ## 7. Repairs, chat and sharing
 
@@ -461,9 +428,9 @@ create index analysis_repairs_recommended_idx on analysis_repairs (analysis_id)
   where recommended;
 ```
 
-`summary` is server-authored prose, like the narratives, and stores the one plain sentence shown in the comparison table. `recommended` is a boolean rather than a ranking, because F6-AC4 permits at most one recommendation and usually none — and a partial index makes "which strategy was recommended" a cheap read.
+`summary` is server-authored prose for the comparison table. `recommended` is a boolean (F6-AC4 allows at most one, usually none), with a partial index.
 
-**Immutable, so refresh is `DELETE` + `INSERT`.** The table carries the §3.2 trigger, which is why there is no `ON CONFLICT DO UPDATE` path:
+Refresh is `DELETE` + `INSERT` because the §3.2 trigger blocks updates:
 
 ```sql
 -- one transaction
@@ -471,7 +438,7 @@ delete from analysis_repairs where analysis_id = %(analysis_id)s;
 insert into analysis_repairs (...) values (...), (...), (...);
 ```
 
-Re-running the three strategies replaces all three rows, so a stale recommendation cannot survive a refresh. A partial refresh (one strategy only) would leave the comparison disagreeing with itself and is not offered. The same transaction also deletes the parent's three child `analyses` rows and inserts three fresh ones, so a re-run leaves exactly three children as well as exactly three comparison rows. Adding a set instead would grow storage on every click and leave the old children reachable by id. An anonymous sample run has no parent row, so its comparison exists only in the in-memory result and never reaches this table.
+Re-running replaces all three rows, so no stale recommendation survives. Partial refresh is impossible without a disagreeing comparison. The same transaction replaces the parent's three child `analyses` rows. A set would grow storage per click and leave old children reachable by id. Anonymous samples have no parent row, so their comparison stays in memory.
 
 ### 0009_chat_messages.sql
 
@@ -491,9 +458,9 @@ create index chat_messages_analysis_idx
   on chat_messages (analysis_id, created_at);
 ```
 
-`citations` holds the metric keys the answer drew on, so a reviewer can check that a claim came from the stored payload rather than from the model (F10). An empty array means the answer cited nothing, which is itself a signal.
+`citations` holds the metric keys an answer drew on, so a reviewer can check it came from the stored payload rather than the model (F10). An empty array signals no citation.
 
-Chat messages are not covered by the immutability trigger: a transcript is conversation, not a stored result. Only the owner's turns are stored — a share viewer's question is answered and discarded, so a stranger's words never appear in the owner's transcript or in a history row.
+Chat messages are not immutable: a transcript is conversation, not a stored result. Only owner turns are stored. A viewer's question is answered and discarded.
 
 ### 0010_shares.sql
 
@@ -509,11 +476,9 @@ create table shares (
 create index shares_analysis_idx on shares (analysis_id);
 ```
 
-Revocation is `DELETE`, so the table has no `revoked` column and no expiry column. A revoked link and an invented link are indistinguishable to a visitor, which is the point (App Flow §4.3).
+Revocation is `DELETE`, hence no `revoked` or expiry column. A revoked link and an invented link look identical (App Flow §4.3).
 
-`view_count` is incremented with the same `UPDATE ... RETURNING` pattern as the rate limiter, so a viewer loading the page twice cannot produce a lost update.
-
----
+`view_count` uses the rate limiter's `UPDATE ... RETURNING` pattern, so a double load cannot lose an update.
 
 ## 8. Abuse and cost control
 
@@ -542,10 +507,10 @@ do update set count = rate_limits.count + 1
 returning count;
 ```
 
-- `identifier` is a SHA-256 of `pepper || ip` for anonymous buckets and the user id for authenticated ones. The raw IP is never stored, so the table cannot be turned into a log of who visited.
-- **This is pseudonymisation, not anonymisation.** Someone holding both the pepper and the table could brute-force a small IPv4 space. The claim is that the table alone is useless, and the pepper lives in the same environment as every other secret.
-- The primary key is the whole lookup: one index probe, one atomic increment, no race and no `select` before the write.
-- `rate_limits_window_idx` serves the sweep of windows older than a day.
+- `identifier` is `sha256(pepper || ip)` for anonymous buckets, user id for authenticated ones. Raw IPs are never stored, so no visitor log.
+- Pseudonymisation, not anonymisation: pepper plus table could brute-force a small IPv4 space. The table alone is useless, and the pepper sits with other secrets.
+- The primary key is the whole lookup: one probe, one atomic increment, no race, no prior `select`.
+- `rate_limits_window_idx` sweeps windows older than a day.
 
 ### 0012_llm_cache.sql
 
@@ -565,11 +530,9 @@ create index llm_cache_analysis_idx on llm_cache (analysis_id)
   where analysis_id is not null;
 ```
 
-`analysis_id` is nullable because a chat answer is only cacheable when it belongs to an analysis — and because a cache row must never outlive the report it quotes. The cascade enforces that by construction.
+`analysis_id` is nullable so only chat answers tied to an analysis are cached, and no cache row outlives the report it quotes. The cascade enforces that.
 
-`prompt_version` inside the key means editing a prompt misses old cache entries automatically, with no flush step (TRD §10.2). A stored narrative is not rewritten: a new prompt applies to new analyses.
-
----
+`prompt_version` in the key misses old entries after a prompt edit, no flush (TRD §10.2). Stored narratives are not rewritten.
 
 ## 9. Views and immutability
 
@@ -584,13 +547,13 @@ from analyses
 where parent_id is null;
 ```
 
-S4 nests repair children under their parent, which means every history read needs `parent_id is null`. A filter written in one query file is a filter someone deletes during a refactor, and the failure is silent: a repair appears in history as an unrelated upload. The view makes it structural.
+S4 nests repair children under their parent, so every history read needs `parent_id is null`. A filter in a query file gets deleted in a refactor, and a repair silently appears as an unrelated upload. The view makes it structural.
 
-It lists its columns explicitly rather than `select *`, so adding a column to `analyses` does not silently widen what history can expose.
+Explicit columns stop new `analyses` columns from widening what history exposes.
 
-`security_invoker = true` (Postgres 15+) makes the view run with the caller's privileges rather than the owner's. The app uses one role, so this changes nothing today; it keeps the view from becoming a privilege-escalation foot-gun if a read-only role is ever added.
+`security_invoker = true` (Postgres 15+) runs the view with caller privileges, so a future read-only role cannot escalate through it. One role today.
 
-The view is **not** a security boundary. Every query against it still filters by `user_id`.
+The view is not a security boundary: queries still filter by `user_id`.
 
 ### 0014_immutability.sql
 
@@ -621,25 +584,21 @@ create trigger analysis_repairs_immutable
   for each row execute function reject_metric_update();
 ```
 
-`before update` only. `before delete` would block the `ON DELETE CASCADE` that account deletion depends on (F9-AC1), which would turn a privacy feature into a broken one.
+`before update` only. `before delete` would block the `ON DELETE CASCADE` account deletion needs (F9-AC1).
 
-The message names no row id. The draft's version read `old.id`, which does not exist on `analysis_checks` or `analysis_groups` — the trigger would have raised a `record "old" has no field "id"` error instead of the intended one, on the first update attempt. The table name is enough to find the bug.
+The message names no row id. The draft read `old.id`, absent from `analysis_checks` and `analysis_groups`, raising `record "old" has no field "id"` on the first update.
 
-**What this costs, stated plainly:** a wrong number cannot be patched. The fix is to delete the analysis and run it again, which is also the only fix that keeps the report honest about which engine version produced it. If a future feature wants to rename a dataset or attach a tag, it gets its own table, not a column on `analyses`.
-
----
+A wrong number cannot be patched: delete and re-run, which also keeps the engine version honest. Renames or tags get their own table, not a column on `analyses`.
 
 ## 10. Cascade and deletion
 
-Every table that references a user or an analysis answers to one of two rules.
-
-| Deletion | Cascades to |
+|Deletion|Cascades to|
 |---|---|
-| `users` row deleted | `sessions`, `auth_tokens`, `analyses` |
-| `analyses` row deleted | `analysis_checks`, `analysis_groups`, `analysis_narratives`, `analysis_repairs`, `chat_messages`, `shares`, `llm_cache`, and child analyses through `parent_id` |
-| `shares` row deleted | nothing — the link simply stops resolving |
+|`users` row deleted|`sessions`, `auth_tokens`, `analyses`|
+|`analyses` row deleted|`analysis_checks`, `analysis_groups`, `analysis_narratives`, `analysis_repairs`, `chat_messages`, `shares`, `llm_cache`, and child analyses through `parent_id`|
+|`shares` row deleted|nothing, the link simply stops resolving|
 
-**The deletion test** (F9-AC1), which runs in CI against a real Postgres:
+The deletion test (F9-AC1) runs in CI against real Postgres:
 
 ```sql
 -- Before: one account with one analysis, a share, three chat messages,
@@ -660,15 +619,13 @@ select
   (select count(*) from llm_cache           where analysis_id  = %(analysis_id)s) as cache;
 ```
 
-Ten zeros. The test asserts all of them, individually — a single total would pass while a table was quietly missed. The fixture must also include a **repair child analysis**, because `parent_id` cascade is the one path that can deadlock or recurse if the trigger is ever changed to `before delete`. Because the query above counts the parent's child rows, the test captures the child's id before deletion and runs the same five `analysis_id` counts against it, so a cascade that stops at the child is caught rather than hidden.
+Ten zeros, asserted individually, because one total would hide a missed table. The fixture includes a repair child analysis, since `parent_id` cascade can deadlock or recurse if the trigger becomes `before delete`. The test captures the child id before deletion and runs the same five `analysis_id` counts against it.
 
-`rate_limits` is deliberately not in that list: it holds no user data, and the counters expire on their own.
+`rate_limits` is left out: no user data, and counters expire on their own.
 
----
+## 11. `AnalysisResult`, the payload both views read
 
-## 11. `AnalysisResult` — the payload both views read
-
-One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and by `GET /v1/shared/{token}`. The summary view and the technical view read the **same** object, which is what makes F4-AC2 and F5-AC2 true by construction rather than by discipline.
+One object, returned by the final stream frame, `GET /v1/analyses/{id}`, and `GET /v1/shared/{token}`. Both views read it, so F4-AC2 and F5-AC2 hold by construction.
 
 ```jsonc
 {
@@ -740,12 +697,12 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
 
   "affected": [
     { "group": "female",
-      "sentence": "For women: 41% approved; for men: 62% — a 21-point gap (95% CI 14–28)." }
+      "sentence": "For women: 41% approved, for men: 62%, a 21-point gap (95% CI 14-28)." }
   ],
 
   "amplification": {
     "sentence": "The model makes the gap wider.",
-    "detail": "Your data already approves men at 62% and women at 41% — a 21-point gap. A model trained on it widens that gap to 34 points. It learned the pattern and pushed harder than the data did.",
+    "detail": "Your data already approves men at 62% and women at 41%, a 21-point gap. A model trained on it widens that gap to 34 points. It learned the pattern and pushed harder than the data did.",
     "historical_gap": 0.21,
     "model_gap": 0.34,
     "difference": 0.13
@@ -779,7 +736,7 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
   },
 
   "stress": {
-    "method": "Bootstrap from the analysed rows; each resample re-applies thresholds and group-size rules. Interval-width rules are not re-estimated inside each resample.",
+    "method": "Bootstrap from the analysed rows. Each resample re-applies thresholds and group-size rules. Interval-width rules are not re-estimated inside each resample.",
     "guardrail": "A stress check describes how stable the verdict is. It is not guidance for editing records.",
     "assumption": "Add-only: records with the positive outcome are added to lower-rate groups; remaining groups are unchanged.",
     "stability": {
@@ -813,7 +770,7 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
         "state": "warn", "target_state": "pass", "min_group_rows": 100,
         "add_rows": 0, "by_group": [ { "group": "female", "have": 318, "need_rows": 0 } ],
         "interval_half_width": 0.064, "interval_ok": false,
-        "sentence": "Every group already has at least 100 rows; C5 needs the interval half-width to narrow to 0.05, which takes more rows."
+        "sentence": "Every group already has at least 100 rows. C5 needs the interval half-width to narrow to 0.05, which takes more rows."
       }
     }
   },
@@ -867,28 +824,26 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
 
 ### Rules attached to this contract
 
-| Rule | Why |
+|Rule|Why|
 |---|---|
-| **Every sentence containing a number is authored by the server.** `lead.headline`, `lead.consequence`, `checks[].sentence`, `affected[].sentence`, `amplification.sentence`, `amplification.detail`, `narrative.body` and `analysis_repairs.summary` arrive as finished strings | F4-AC6: the client renders these verbatim and never composes the text around a figure. The copy therefore lives in `backend/app/core/report_text.py` |
-| `checks[]` always has exactly five entries, in `C1`–`C5` order | An omitted check is how an Inconclusive state disappears |
-| `deciding_checks` equals the codes whose `state` matches the verdict, and is `[]` on a Pass | It is the stored column, not recomputed by the client. History and the lead block read the same list |
-| `affected` lists every historical group except the best-off one, each with the gap and the gap's paired-bootstrap interval, and is `[]` on a Pass | "Who is affected" cannot name victims when no check failed; an interval borrowed from one group's rate is the wrong statistic |
-| `lead.headline` is chosen by `verdict`, never by the number of failing checks | One verdict, one sentence. A Fail with one failing check does not get softer copy |
-| `groups.historical` and `groups.model` have the same labels in the same order | The chart aligns them by index; a mismatch would silently mis-pair bars |
-| `interval` is `null` or a two-element ascending array | The UI renders a whisker only when it exists |
-| `thresholds` is echoed in full | F3-AC3: the UI never hardcodes a limit |
-| `sampling` is `null` or an object naming the row cap used | F1-AC7: sampling is recorded and repeated on the report and in the JSON |
-| `influence` is `{ "available": false, "reason": "unavailable" }` when SHAP fails, and nothing else in the payload changes | F3-AC5: a broken explainer costs one technical section, not the verdict |
-| `stress` is the verdict stability block: `stability.counts` sums to `resamples`; `margins` covers every check with a finite value and a numeric margin (C5 `group_too_small` is omitted); `closest_check` is the smallest `kind: "metric"` margin; `flip_distance.C1` and `flip_distance.C5` carry exact add-only row counts | F13: stability and proximity are traceable; row counts are never given for C2, C3 or C4 and row distances are kept out of `closest_check` so units cannot mix |
-| `definition_sensitivity` is `status: "tested"` with at most two variants, `"no_variants"` when the outcome is binary and no age banding applies, or `"skipped"` with `reason` `file_too_large` / `unavailable`. `holds` is `true` only when every tested variant keeps the primary verdict; `callout` is non-null only when a verdict changes | F13: plausible alternatives are tested deterministically under the parent seed; skip is by row count, never wall-clock. All sentences come from `report_text.py` |
-| Repairs set `stress` and `definition_sensitivity` to `null`, and payloads stored before F13 omit both keys; readers treat both as optional | No DDL migration; `analyses.result` already stores the full payload unchanged |
-| `narrative` is never `null` | If no `analysis_narratives` row exists, the builder returns the template with `kind: "template"`. F4-AC4 is structural, not a promise the database can quietly break |
-| No field ever holds a cell value | §3.1 |
-| The JSON export is this object, serialised | F5-AC4: no client-side recomputation. S8: built from the tables on every read |
+|Server authors every sentence with a number: `lead.headline`, `lead.consequence`, `checks[].sentence`, `affected[].sentence`, `amplification.sentence`, `amplification.detail`, `narrative.body`, `analysis_repairs.summary`|F4-AC6: client renders verbatim, never composes around figures. Copy in `backend/app/core/report_text.py`|
+|`checks[]` has five entries, `C1`-`C5` order|An omitted check hides Inconclusive|
+|`deciding_checks` equals codes whose `state` matches the verdict, `[]` on Pass|Stored, not recomputed. History and lead read the same list|
+|`affected` lists every historical group except the best-off, with gap and paired-bootstrap interval, `[]` on Pass|No victims when no check failed. One group's rate interval is the wrong statistic|
+|`lead.headline` follows `verdict`, never failing-check count|One verdict, one sentence. One failing check does not soften copy|
+|`groups.historical` and `groups.model` share labels and order|Chart aligns by index, so a mismatch mis-pairs bars|
+|`interval` is `null` or a two-element ascending array|Whisker only when present|
+|`thresholds` echoed in full|F3-AC3: UI never hardcodes a limit|
+|`sampling` is `null` or a row-cap object|F1-AC7: recorded on report and JSON|
+|`influence` is `{ "available": false, "reason": "unavailable" }` when SHAP fails, nothing else changes|F3-AC5: broken explainer costs one section, not the verdict|
+|`stress`: `stability.counts` sums to `resamples`, `margins` covers every check with a finite value and numeric margin (C5 `group_too_small` omitted), `closest_check` is the smallest `kind: "metric"` margin, `flip_distance.C1` / `.C5` carry exact add-only row counts|F13: no row counts for C2, C3 or C4. Row distances stay out of `closest_check` so units cannot mix|
+|`definition_sensitivity`: `status: "tested"` with at most two variants, `"no_variants"` when outcome binary and no age banding, or `"skipped"` with `reason` `file_too_large` / `unavailable`. `holds` true only if every tested variant keeps the primary verdict. `callout` non-null only when a verdict changes|F13: tested deterministically under parent seed. Skip by row count, never wall-clock. Sentences from `report_text.py`|
+|Repairs set `stress` and `definition_sensitivity` to `null`. Pre-F13 payloads omit both, and readers treat them optional|No DDL migration, `analyses.result` stores the payload unchanged|
+|`narrative` is never `null`|No `analysis_narratives` row returns template `kind: "template"`. F4-AC4 is structural, not a database promise|
+|No field holds a cell value|§3.1|
+|JSON export is this object, serialised|F5-AC4: no client recomputation. S8: built from tables on every read|
 
-**One consequence worth stating.** Because the copy is server-authored, changing a sentence is a backend deploy, not a frontend one. That is the right trade for a product whose central claim is that no number is invented client-side — but it does mean `report_text.py` and `UI_UX.md` §7 must be kept in step, and a test asserts that both forms of every check sentence and the four lead headlines match the specification verbatim.
-
----
+Server-authored copy makes a sentence change a backend deploy, fitting a product that claims no number is invented client-side. `report_text.py` and `UI_UX.md` §7 must stay in step. A test asserts every check sentence and the four lead headlines match the spec verbatim.
 
 ## 12. Streaming frames
 
@@ -909,119 +864,105 @@ One object, returned by the final stream frame, by `GET /v1/analyses/{id}`, and 
 {"event":"error","problem":{ /* RFC 9457, identical to a JSON error body */ }}
 ```
 
-| Field | Rule |
+|Field|Rule|
 |---|---|
-| `stage` | One of `parsing`, `cleaning`, `training`, `measuring`, `influence`, `saving` |
-| `index` / `total` | Position in the pipeline, 1-based. `total` is always 6 |
-| `label` | The exact string to display, sent by the server so the copy has one home (§11). The client never maps a stage code to words |
-| `fold` / `folds` | Present only on fold frames. This is the variant App Flow A3 introduced |
-| `ping` | Every 5 seconds while a stage is slow. Carries no payload and shows nothing |
-| `result` / `error` | Exactly one, terminal, nothing after it |
+|`stage`|One of `parsing`, `cleaning`, `training`, `measuring`, `influence`, `saving`|
+|`index` / `total`|Pipeline position, 1-based. `total` always 6|
+|`label`|Exact display string from the server, so copy has one home (§11). Client never maps stage codes to words|
+|`fold` / `folds`|Only on fold frames, the App Flow A3 variant|
+|`ping`|Every 5 seconds during a slow stage. No payload, no display|
+|`result` / `error`|Exactly one, terminal, nothing after|
 
-Fold frames carry both the stage `label` and the fold `label`, so a client that does not understand `fold` still renders a coherent line. That is deliberate redundancy: it lets the fold variant ship without a coordinated frontend release.
-
----
+Fold frames carry both stage `label` and fold `label`, so a client ignoring `fold` still renders a coherent line. The fold variant ships without a coordinated frontend release.
 
 ## 13. Query catalogue
 
-Every query is a named file under `backend/app/db/queries/`, loaded at import, parameterised with `%(name)s`. No query is assembled from user input; where a column name must reach SQL, it comes from the parsed header allow-list (TRD §4).
+Queries are named files under `backend/app/db/queries/`, loaded at import, parameterised with `%(name)s`. None are assembled from user input. Column names reaching SQL come from the parsed header allow-list (TRD §4).
 
-| File | Purpose | Used by |
+|File|Purpose|Used by|
 |---|---|---|
-| `users_insert.sql` | Create an account | `/auth/signup` |
-| `users_by_email.sql` | Login and reset lookup | `/auth/login`, `/auth/reset/request` |
-| `users_by_google_sub.sql` | OAuth callback | `/auth/google/callback` |
-| `users_set_password.sql` | Reset completion; also bumps `password_changed_at` | `/auth/reset/confirm` |
-| `sessions_insert.sql` | New session on login | `/auth/login` |
-| `sessions_by_hash.sql` | Every authenticated request | middleware |
-| `sessions_delete.sql` / `sessions_delete_all_for_user.sql` | Logout, sign-out-everywhere | `/auth/logout`, password change |
-| `sessions_delete_expired.sql` | Sweep | container start, login |
-| `auth_tokens_insert.sql` / `auth_tokens_consume.sql` | Reset flow | `/auth/reset/*` |
-| `analyses_insert.sql` | The analysis row, including the exact `AnalysisResult` that is returned to the client | stream `saving` stage; `Repository.create_analysis` writes checks and groups in the same transaction |
-| `narrative_insert.sql` / `narrative_by_analysis.sql` | The narrative, written after the metrics at the narration stage | stream `saving` (child write), report read |
-| `analyses_by_id.sql` / `analyses_for_user.sql` | Report and history | `GET /analyses/{id}`, `/history` |
-| `analyses_delete.sql` | Owner deletion | `DELETE /analyses/{id}` |
-| `analyses_by_share_token.sql` | Share read path | `/shared/{token}` |
-| `repairs_delete.sql` / `repairs_insert.sql` / `repairs_by_analysis.sql` | The three-strategy comparison: read for the report, replaced as a set on re-run | `GET /analyses/{id}`, `/analyses/{id}/repairs` |
-| `chat_insert.sql` / `chat_by_analysis.sql` | Chat | `/analyses/{id}/chat` |
-| `shares_insert.sql` / `shares_by_hash.sql` / `shares_delete.sql` / `shares_touch.sql` | Share lifecycle | `/analyses/{id}/shares`, `/shared/{token}` |
-| `rate_limit_hit.sql` | The UPSERT counter | every limited endpoint |
-| `rate_limits_sweep.sql` | Old windows | container start, login |
-| `llm_cache_get.sql` / `llm_cache_put.sql` | Narrative and chat cache | `/analyses/{id}`, `/chat` |
-| `account_export_counts.sql` | The counts shown in the delete dialog | `/account` |
+|`users_insert.sql`|Create account|`/auth/signup`|
+|`users_by_email.sql`|Login, reset lookup|`/auth/login`, `/auth/reset/request`|
+|`users_by_google_sub.sql`|OAuth callback|`/auth/google/callback`|
+|`users_set_password.sql`|Reset completion, bumps `password_changed_at`|`/auth/reset/confirm`|
+|`sessions_insert.sql`|New login session|`/auth/login`|
+|`sessions_by_hash.sql`|Every authenticated request|middleware|
+|`sessions_delete.sql` / `sessions_delete_all_for_user.sql`|Logout, sign out everywhere|`/auth/logout`, password change|
+|`sessions_delete_expired.sql`|Sweep|container start, login|
+|`auth_tokens_insert.sql` / `auth_tokens_consume.sql`|Reset flow|`/auth/reset/*`|
+|`analyses_insert.sql`|Analysis row incl. exact `AnalysisResult`|stream `saving`. `Repository.create_analysis` writes checks and groups in same transaction|
+|`narrative_insert.sql` / `narrative_by_analysis.sql`|Narrative after metrics|stream `saving` (child write), report read|
+|`analyses_by_id.sql` / `analyses_for_user.sql`|Report and history|`GET /analyses/{id}`, `/history`|
+|`analyses_delete.sql`|Owner deletion|`DELETE /analyses/{id}`|
+|`analyses_by_share_token.sql`|Share read path|`/shared/{token}`|
+|`repairs_delete.sql` / `repairs_insert.sql` / `repairs_by_analysis.sql`|Three-strategy comparison: read for report, replaced as a set on re-run|`GET /analyses/{id}`, `/analyses/{id}/repairs`|
+|`chat_insert.sql` / `chat_by_analysis.sql`|Chat|`/analyses/{id}/chat`|
+|`shares_insert.sql` / `shares_by_hash.sql` / `shares_delete.sql` / `shares_touch.sql`|Share lifecycle|`/analyses/{id}/shares`, `/shared/{token}`|
+|`rate_limit_hit.sql`|UPSERT counter|every limited endpoint|
+|`rate_limits_sweep.sql`|Old windows|container start, login|
+|`llm_cache_get.sql` / `llm_cache_put.sql`|Narrative and chat cache|`/analyses/{id}`, `/chat`|
+|`account_export_counts.sql`|Delete-dialog counts|`/account`|
 
-Three of these carry a rule worth stating because a refactor can silently break it:
+Three files carry a rule a refactor can break:
 
-- **`analyses_for_user.sql` reads `top_level_analyses`**, never `analyses` directly. That is what keeps repair children nested instead of appearing as unrelated uploads (S4).
-- **`analyses_insert.sql` is the only writer of `deciding_checks`**, and it takes the value from `verdict.py`'s return, not from a second computation in SQL.
-- **`repairs_delete.sql` + `repairs_insert.sql` are one transaction.** There is no upsert, because the table is immutable (§7).
+- `analyses_for_user.sql` reads `top_level_analyses`, never `analyses`, keeping repair children nested (S4).
+- `analyses_insert.sql` alone writes `deciding_checks`, from `verdict.py`'s return, not a second SQL computation.
+- `repairs_delete.sql` and `repairs_insert.sql` share one transaction. No upsert, since the table is immutable (§7).
 
-The account-deletion dialog reads its counts from `account_export_counts.sql` in one round trip rather than four — the categories it lists must be the categories that actually get deleted, and one query is the cheapest way to keep them honest.
-
----
+The delete dialog gets its counts in one round trip from `account_export_counts.sql`, so its categories match what gets deleted.
 
 ## 14. Index rationale
 
-Only indexes that exist for a named query. An index nobody uses is a write cost with no reader.
+Only indexes that exist for a named query. An unused index is a write cost with no reader.
 
-| Index | Serves | Why not covered by something else |
+|Index|Serves|Why not covered by something else|
 |---|---|---|
-| `users_email_lower_uniq` | Login, signup duplicate check, reset lookup | The unique constraint is the index; a case-sensitive one would let `A@b.com` and `a@b.com` both exist |
-| `users_google_sub_uniq` (partial) | OAuth callback | Partial because most rows are null and uniqueness must apply only where present |
-| `sessions_user_idx` | Sign out everywhere | The primary key is on the token, not the user |
-| `sessions_expiry_idx` | The sweep | A sweep by primary key would be a full scan |
-| `analyses_user_created_idx` | History, newest first; also owner deletion | Composite because history is always filtered by user and ordered by date. `top_level_analyses` filters `parent_id is null` on top of this scan — the residual filter is cheap and does not justify a second index on the same prefix |
-| `analyses_parent_idx` (partial) | Repair children and the parent cascade | Partial because only repair results have a parent |
-| `analysis_repairs_recommended_idx` (partial) | "Which strategy was recommended" | At most one row per analysis, so a partial index stays tiny |
-| `chat_messages_analysis_idx` | Loading a transcript | Ordered composite so the sort comes from the index |
-| `shares_analysis_idx` | Listing links on the report page | The primary key is on the token, not the analysis |
-| `rate_limits_window_idx` | Sweeping old windows | The primary key starts with `bucket`, which a time range cannot use |
-| `llm_cache_analysis_idx` (partial) | Cascade and inspection | Partial because cache rows without an analysis are legal |
+|`users_email_lower_uniq`|Login, signup duplicate check, reset lookup|Unique constraint is the index. Case-sensitive uniqueness would allow `A@b.com` and `a@b.com`|
+|`users_google_sub_uniq` (partial)|OAuth callback|Mostly null, uniqueness only where present|
+|`sessions_user_idx`|Sign out everywhere|PK is token, not user|
+|`sessions_expiry_idx`|Sweep|PK sweep would scan|
+|`analyses_user_created_idx`|History newest first, owner deletion|Composite for user filter plus date order. `top_level_analyses` filters `parent_id is null` over this scan, cheaper than a second index on the same prefix|
+|`analyses_parent_idx` (partial)|Repair children, parent cascade|Only repairs have a parent|
+|`analysis_repairs_recommended_idx` (partial)|"Which strategy was recommended"|At most one row per analysis, so tiny|
+|`chat_messages_analysis_idx`|Loading a transcript|Ordered composite supplies the sort|
+|`shares_analysis_idx`|Listing report links|PK is token, not analysis|
+|`rate_limits_window_idx`|Sweeping old windows|PK starts with `bucket`, unusable for a time range|
+|`llm_cache_analysis_idx` (partial)|Cascade and inspection|Cache rows without analysis are legal|
 
-No index on `deciding_checks`: it is read as part of the row history already fetched, never filtered on.
-
----
+No index on `deciding_checks`: it is read with the row history, never filtered on.
 
 ## 15. What must never be stored
 
-A checklist for review, because the promise is the product.
-
-| Never stored | Where it would have leaked in |
+|Never stored|Where it would have leaked in|
 |---|---|
-| A cell value, a row, a column's distinct values | Nowhere. Enforced by review and by the shape test in §3.1 |
-| The uploaded file, in any form including base64 | Nowhere. Parsing returns aggregates and drops the frame |
-| A repaired dataset | Nowhere. Regenerated per download from the re-uploaded file (App Flow A6) |
-| A raw IP address | `rate_limits.identifier` uses a peppered hash |
-| A password, a session token, a reset token, a share token | Only SHA-256 digests reach the database |
-| A reset or share token in a log line | A redaction filter plus a test (F8-AC4) |
-| An OAuth access or refresh token | Nothing is stored after the callback; we ask for no offline access |
-| A prompt that contains column names | Prompts are built at request time and never persisted |
-
----
+|A cell value, a row, a column's distinct values|Nowhere. Review and the §3.1 shape test|
+|The uploaded file, including base64|Nowhere. Parsing returns aggregates and drops the frame|
+|A repaired dataset|Nowhere. Regenerated per download from re-uploaded file (App Flow A6)|
+|A raw IP address|Peppered hash in `rate_limits.identifier`|
+|A password, session token, reset token or share token|Only SHA-256 digests reach the database|
+|A reset or share token in a log line|Redaction filter and test (F8-AC4)|
+|An OAuth access or refresh token|Nothing stored after callback. No offline access requested|
+|A prompt containing column names|Built at request time, never persisted|
 
 ## 16. Traceability
 
-| Schema decision | Serves |
+|Schema decision|Serves|
 |---|---|
-| Immutability triggers on `analyses`, `analysis_checks`, `analysis_groups`, `analysis_repairs` | PRD F3 "a result is immutable once stored", S3 traceability |
-| `parent_id` + `repair_strategy` on `analyses` | F6 "a child analysis linked to it" |
-| `top_level_analyses` view | F6 nesting, S4; the history filter cannot be dropped |
-| `analysis_repairs` table | F9 "the chosen repair and its comparison", F6-AC4 |
-| `source_sha256` | App Flow A6 fingerprint check |
-| `analysis_narratives.kind` | F4-AC4 labelling template output |
-| `chat_messages.citations` | F10 "cites only stored numbers" |
-| `shares` with no revoked/expiry column | F7 revocation by deletion, F7-AC2 |
-| `rate_limits.identifier` hashed | PRD §10 privacy table |
-| `analysis_checks.reason` closed vocabulary | PRD §8.4 fixed reasons |
-| `thresholds` jsonb on `analyses` | F3-AC3, §8.6 "one place" |
-| `sampling` jsonb | F1-AC7 |
-| Server-authored sentence fields | F4-AC6 |
-| `deciding_checks` array + its constraints | PRD §8.5 precedence, F4-AC1; ties are named, not picked |
-| `deciding_checks` consistency test | §3.3; the cache cannot drift from the check rows |
-| Cascade rules + the ten-zero test | F9-AC1 |
-| No row data anywhere | C3, F6-AC6, F7-AC3, PRD §10 |
-| `columns` as names and types only | F5 technical view, the fingerprint check, the privacy claim |
-
----
-
-*End of Backend Schema.*
+|Immutability triggers on `analyses`, `analysis_checks`, `analysis_groups`, `analysis_repairs`|PRD F3 "a result is immutable once stored", S3 traceability|
+|`parent_id` + `repair_strategy` on `analyses`|F6 "a child analysis linked to it"|
+|`top_level_analyses` view|F6 nesting, S4. History filter cannot drop|
+|`analysis_repairs` table|F9 "the chosen repair and its comparison", F6-AC4|
+|`source_sha256`|App Flow A6 fingerprint check|
+|`analysis_narratives.kind`|F4-AC4 template labelling|
+|`chat_messages.citations`|F10 "cites only stored numbers"|
+|`shares` with no revoked/expiry column|F7 deletion revocation, F7-AC2|
+|`rate_limits.identifier` hashed|PRD §10 privacy table|
+|`analysis_checks.reason` closed vocabulary|PRD §8.4 fixed reasons|
+|`thresholds` jsonb on `analyses`|F3-AC3, §8.6 "one place"|
+|`sampling` jsonb|F1-AC7|
+|Server-authored sentence fields|F4-AC6|
+|`deciding_checks` array + constraints|PRD §8.5 precedence, F4-AC1. Ties named, not picked|
+|`deciding_checks` consistency test|§3.3. Cache cannot drift from check rows|
+|Cascade rules + ten-zero test|F9-AC1|
+|No row data anywhere|C3, F6-AC6, F7-AC3, PRD §10|
+|`columns` names and types only|F5 technical view, fingerprint check, privacy claim|
